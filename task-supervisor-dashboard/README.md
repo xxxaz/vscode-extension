@@ -85,12 +85,12 @@ npm run test:board-parity -- <task-supervisorのディレクトリ> <workspace-r
 手動導入では、VS Codeを動かす環境の端末で次を実行します。コンテナの構成へ入れる前にもVSIXから試せます。
 
 ```sh
-code --install-extension <task-supervisor-dashboard-0.2.3.vsixのパス> --force
+code --install-extension <task-supervisor-dashboard-0.2.4.vsixのパス> --force
 ```
 
 導入後はコマンドパレットで **Developer: Reload Window（開発者: ウィンドウの再読み込み）** を実行し、**Task Supervisor: 監督のダッシュボードを開く** を選びます。手元のVS Codeへ入れる場合は、NodeとCLIのマシン設定をローカルのパスへ合わせてください。表示だけのプレビュー検証と、VS Codeでの実CLI操作の受入は区別します。
 
-既存CI matrixが検査とVSIX生成を行い、`task-supervisor-dashboard-v0.2.3` タグでRelease workflowが `task-supervisor-dashboard-0.2.3.vsix` を配布します。push・公開・標準のコンテナ再作成は開発者が行います。
+既存CI matrixが検査とVSIX生成を行い、`task-supervisor-dashboard-v0.2.4` タグでRelease workflowが `task-supervisor-dashboard-0.2.4.vsix` を配布します。push・公開・標準のコンテナ再作成は開発者が行います。
 
 ## 実装の配置
 
@@ -99,6 +99,7 @@ code --install-extension <task-supervisor-dashboard-0.2.3.vsixのパス> --force
 | `src/extension.ts`                                         | VS Codeの入口・監視・一覧と操作の接続                        |
 | `src/dashboardPanels.ts`                                   | 中央タブの再利用・Serializerによる同じワークスペースへの復元 |
 | `src/boardReader.ts`                                       | 4原票と常駐正本の読取り・整合確認                            |
+| `src/warningGroups.ts`                                     | 警告の原因・対象を表示用に集約し、原文を詳細へ保持           |
 | `src/boardModel.ts`                                        | 分類・並び・全表示項目の純粋な投影                           |
 | `src/boardFeed.ts`                                         | 更新の集約・直列読取り・失敗時の表示保持                     |
 | `src/dashboardTypes.ts`                                    | 表示データと固定メッセージの契約                             |
