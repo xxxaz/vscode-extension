@@ -54,7 +54,13 @@ p { margin: 0; }
 .status[data-state=success] { border-color: var(--success); }
 .status[data-state=failed], .status[data-state=error] { border-color: var(--error); }
 .status[data-state=queued], .status[data-state=pending], .status[data-state=busy], .status[data-state=warning], .warnings { border-color: var(--warning); }
-.warnings p + p { margin-top: 8px; }
+.warnings { white-space: normal; }
+.warning-group + .warning-group { margin-top: 6px; }
+.warning-summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.warning-body { margin-top: 8px; }
+.warning-targets, .warning-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.warning-messages { padding-left: 22px; }
+.warning-message + .warning-message { margin-top: 8px; }
 .sections { margin-top: 24px; }
 .board-section { margin-bottom: 26px; scroll-margin-top: 16px; }
 .section-summary { border-bottom: 1px solid var(--border); padding: 8px 0; cursor: pointer; }

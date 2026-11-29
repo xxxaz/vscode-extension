@@ -6,3 +6,4 @@ import './dashboardClient.test.ts';
 import './boardHost.test.ts';
 import './dashboardPanels.test.ts';
 import './extensionHost.test.ts';
+import './warningGroups.test.ts';

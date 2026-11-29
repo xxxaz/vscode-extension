@@ -433,6 +433,110 @@ test('操作は列挙値・正確なIDと版に限定し連打を抑止、処理
     }
 });
 
+test('同系統の警告は件数を先に表示し、対象と原文を展開で確認できる', () => {
+    const app = setup();
+    try {
+        const next = snapshot();
+        const messages = [1, 2, 3].map(
+            (n) =>
+                `GitHub Actions PR #${n}: build: failure <img src=x onerror=alert(1)>\n原文の次の行`,
+        );
+        next.warnings = [
+            ...messages,
+            '見つからないセッション claude:aaa claude:bbb',
+        ];
+        app.update(next);
+        const groups = [
+            ...app.host.querySelectorAll<HTMLDetailsElement>('.warning-group'),
+        ];
+        assert.equal(groups.length, 2);
+        assert(groups.every((group) => !group.open));
+        assert.match(
+            groups[0].querySelector('summary')!.textContent!,
+            /^3件 · GitHub Actions/,
+        );
+        assert.match(
+            groups[1].querySelector('summary')!.textContent!,
+            /^2件 · 見つからないセッション/,
+        );
+        assert.match(
+            groups[0].querySelector('.warning-targets')!.textContent!,
+            /PR #1、PR #2、PR #3/,
+        );
+        assert.deepEqual(
+            [...groups[0].querySelectorAll('.warning-message')].map(
+                (node) => node.textContent,
+            ),
+            messages,
+        );
+        assert.equal(groups[0].querySelectorAll('img').length, 0);
+        assert.equal(
+            app.messages.filter((message) => message.type === 'operation')
+                .length,
+            0,
+        );
+    } finally {
+        app.close();
+    }
+});
+
+test('警告の対象や件数が変わっても同じDOMと開閉・検索・フォーカス・スクロールを保持する', () => {
+    const app = setup();
+    let restore: ReturnType<typeof setup> | undefined;
+    try {
+        const first = snapshot();
+        first.warnings = ['GitHub Actions PR #1: build: failure'];
+        app.update(first);
+        const group =
+            app.host.querySelector<HTMLDetailsElement>('.warning-group')!;
+        group.open = true;
+        group.dispatchEvent(new app.dom.window.Event('toggle'));
+        const summary = group.querySelector('summary')!;
+        summary.focus();
+        app.host.scrollTop = 220;
+        const filter = app.host.querySelector<HTMLInputElement>('input')!;
+        filter.value = '依頼';
+        filter.dispatchEvent(new app.dom.window.Event('input'));
+        const second = snapshot();
+        second.warnings = [
+            'GitHub Actions PR #2: build: failure',
+            'GitHub Actions PR #3: build: failure',
+        ];
+        app.update(second);
+        assert.equal(app.host.querySelector('.warning-group'), group);
+        assert.equal(group.open, true);
+        assert.equal(app.dom.window.document.activeElement, summary);
+        assert.equal(filter.value, '依頼');
+        assert.equal(app.host.scrollTop, 220);
+        assert.match(summary.textContent!, /^2件/);
+        assert.match(
+            group.querySelector('.warning-targets')!.textContent!,
+            /PR #2、PR #3/,
+        );
+        assert(
+            !group
+                .querySelector('.warning-targets')!
+                .textContent!.includes('PR #1'),
+        );
+        restore = setup(app.state.getState());
+        restore.update(second);
+        assert.equal(
+            restore.host.querySelector<HTMLDetailsElement>('.warning-group')!
+                .open,
+            true,
+        );
+        app.update(snapshot());
+        assert.equal(app.host.querySelectorAll('.warning-group').length, 0);
+        assert.equal(
+            app.host.querySelector<HTMLElement>('.warnings')!.hidden,
+            true,
+        );
+    } finally {
+        restore?.close();
+        app.close();
+    }
+});
+
 test('警告・空・検索0件・削除を明示し、破棄後はイベントと更新を受けない', () => {
     const app = setup({
         version: 1,

@@ -180,7 +180,18 @@ export function sampleSnapshot(): BoardSnapshot {
             facts: {
                 at: now,
                 sessions,
-                warnings: [],
+                warnings: [
+                    ...Array.from(
+                        { length: 20 },
+                        (_, i) =>
+                            `GitHub Actions PR #${i + 100}: build: failure / annotation: 型が一致しません`,
+                    ),
+                    ...Array.from(
+                        { length: 4 },
+                        (_, i) => `GitHub PR #${i + 200} 取得失敗: HTTP 403`,
+                    ),
+                    `見つからないセッション ${Array.from({ length: 10 }, (_, i) => `claude:preview-${i}`).join(' ')}`,
+                ],
                 branches: Object.fromEntries(
                     tasks.map((value) => [
                         `feature/preview-${value.id}`,

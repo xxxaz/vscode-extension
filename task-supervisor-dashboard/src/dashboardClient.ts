@@ -7,12 +7,14 @@ import type {
     BoardSnapshot,
     BoardUpdate,
 } from './dashboardTypes.ts';
+import { groupWarnings } from './warningGroups.ts';
 
 interface SavedState {
     version: 1;
     query: string;
     sections: Record<string, boolean>;
     cards: Record<string, boolean>;
+    warningGroups: Record<string, boolean>;
     scrollTop: number;
 }
 interface CardView {
@@ -44,6 +46,7 @@ function restoreState(value: unknown): SavedState {
         query: '',
         sections: {},
         cards: {},
+        warningGroups: {},
         scrollTop: 0,
     };
     if (!value || typeof value !== 'object') return fallback;
@@ -80,6 +83,7 @@ function restoreState(value: unknown): SavedState {
         query: typeof v.query === 'string' ? v.query : '',
         sections: flags(v.sections),
         cards,
+        warningGroups: flags(v.warningGroups),
         scrollTop:
             typeof v.scrollTop === 'number' && Number.isFinite(v.scrollTop)
                 ? Math.max(0, v.scrollTop)
@@ -100,7 +104,7 @@ export function mountBoard(
     const clickActions = new WeakMap<HTMLElement, () => void>();
     const openKeys = new WeakMap<
         HTMLElement,
-        { kind: 'sections' | 'cards'; key: string }
+        { kind: 'sections' | 'cards' | 'warningGroups'; key: string }
     >();
     let busy = false;
     let disposed = false;
@@ -108,6 +112,15 @@ export function mountBoard(
     const countButtons = new Map<string, HTMLButtonElement>();
     let supervisorButton: HTMLButtonElement | undefined;
     let warningSignature = '';
+    const warningViews = new Map<
+        string,
+        {
+            node: HTMLDetailsElement;
+            title: HTMLElement;
+            body: HTMLElement;
+            signature: string;
+        }
+    >();
     const make = <K extends keyof HTMLElementTagNameMap>(
         tag: K,
         className = '',
@@ -162,6 +175,7 @@ export function mountBoard(
             ...saved,
             sections: { ...saved.sections },
             cards: { ...saved.cards },
+            warningGroups: { ...saved.warningGroups },
         });
     };
     const jumpToSection = (id: string) => {
@@ -498,9 +512,57 @@ export function mountBoard(
         const nextWarningSignature = JSON.stringify(next.warnings);
         if (warningSignature !== nextWarningSignature) {
             warningSignature = nextWarningSignature;
-            warnings.replaceChildren(
-                ...next.warnings.map((warning) => make('p', '', warning)),
-            );
+            const groups = groupWarnings(next.warnings);
+            const keys = new Set(groups.map((group) => group.key));
+            for (const key of Object.keys(saved.warningGroups)) {
+                if (!keys.has(key)) delete saved.warningGroups[key];
+            }
+            for (const [key, view] of warningViews) {
+                if (!keys.has(key)) {
+                    view.node.remove();
+                    warningViews.delete(key);
+                    delete saved.warningGroups[key];
+                }
+            }
+            groups.forEach((group, index) => {
+                let view = warningViews.get(group.key);
+                if (!view) {
+                    const node = make('details', 'warning-group');
+                    const title = make('summary', 'warning-summary');
+                    const body = make('div', 'warning-body');
+                    node.append(title, body);
+                    node.open = saved.warningGroups[group.key] ?? false;
+                    openKeys.set(node, {
+                        kind: 'warningGroups',
+                        key: group.key,
+                    });
+                    view = { node, title, body, signature: '' };
+                    warningViews.set(group.key, view);
+                }
+                setText(view.title, `${group.count}件 · ${group.title}`);
+                const signature = JSON.stringify([
+                    group.targets,
+                    group.messages,
+                ]);
+                if (view.signature !== signature) {
+                    view.signature = signature;
+                    const targets = make('p', 'warning-targets');
+                    targets.hidden = group.targets.length === 0;
+                    setText(targets, `対象: ${group.targets.join('、')}`);
+                    const messages = make('ul', 'warning-messages');
+                    messages.append(
+                        ...group.messages.map((message) =>
+                            make('li', 'warning-message', message),
+                        ),
+                    );
+                    view.body.replaceChildren(targets, messages);
+                }
+                if (warnings.children[index] !== view.node)
+                    warnings.insertBefore(
+                        view.node,
+                        warnings.children[index] ?? null,
+                    );
+            });
         }
         warnings.hidden = next.warnings.length === 0;
         const ids = new Set(next.sections.map((section) => section.id));
