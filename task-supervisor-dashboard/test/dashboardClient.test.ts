@@ -178,6 +178,121 @@ test('回答受付未対応時は理由を表示し、送信と推奨ボタン�
     }
 });
 
+test('終端が確認できた判断の下書きを解放し、一時非表示の未送信分は保持する', () => {
+    const f = setup();
+    try {
+        for (let i = 1; i <= 40; i++) {
+            const value = snapshot();
+            const row = value.sections[0].cards[0];
+            row.id = `U${i}`;
+            row.operations = [
+                {
+                    operation: 'answer',
+                    id: row.id,
+                    revision: 'a'.repeat(64),
+                    label: '回答する',
+                },
+            ];
+            f.update(value);
+            f.mounted.update({
+                type: 'answer-prepared',
+                id: row.id,
+                revision: 'a'.repeat(64),
+                contextToken: 'p'.repeat(32),
+                requestVersion: 'b'.repeat(64),
+            });
+            const input =
+                f.host.querySelector<HTMLTextAreaElement>('textarea')!;
+            input.value = 'a'.repeat(128 * 1024);
+            input.dispatchEvent(
+                new f.dom.window.Event('input', { bubbles: true }),
+            );
+            f.update({ ...value, sections: [], closedDecisionIds: [row.id] });
+            assert.deepEqual(
+                (f.state.getState() as { answerDrafts: unknown }).answerDrafts,
+                {},
+            );
+        }
+        const value = snapshot();
+        const row = value.sections[0].cards[0];
+        row.operations = [
+            {
+                operation: 'answer',
+                id: row.id,
+                revision: 'a'.repeat(64),
+                label: '回答する',
+            },
+        ];
+        f.update(value);
+        const input = f.host.querySelector<HTMLTextAreaElement>('textarea')!;
+        input.value = 'まだ送信していない';
+        input.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+        f.update({ ...value, sections: [] });
+        f.mounted.dispose();
+        assert.equal(
+            (
+                f.state.getState() as {
+                    answerDrafts: Record<string, { text: string }>;
+                }
+            ).answerDrafts[row.id].text,
+            input.value,
+        );
+    } finally {
+        f.close();
+    }
+});
+
+test('下書き本文の合計8MiB超過を未保存と表示し、以前の下書きは捨てない', () => {
+    const f = setup();
+    try {
+        for (let i = 1; i <= 65; i++) {
+            const value = snapshot();
+            const row = value.sections[0].cards[0];
+            row.id = `U${i}`;
+            row.operations = [
+                {
+                    operation: 'answer',
+                    id: row.id,
+                    revision: 'a'.repeat(64),
+                    label: '回答する',
+                },
+            ];
+            f.update(value);
+            f.mounted.update({
+                type: 'answer-prepared',
+                id: row.id,
+                revision: 'a'.repeat(64),
+                contextToken: 'p'.repeat(32),
+                requestVersion: 'b'.repeat(64),
+            });
+            const input =
+                f.host.querySelector<HTMLTextAreaElement>('textarea')!;
+            input.value = 'a'.repeat(128 * 1024);
+            input.dispatchEvent(
+                new f.dom.window.Event('input', { bubbles: true }),
+            );
+            if (i === 65) {
+                assert(f.host.textContent?.includes('この入力は未保存'));
+                assert.equal(input.value.length, 128 * 1024);
+                assert(
+                    f.host.querySelector<HTMLButtonElement>(
+                        '[data-operation="answer"]',
+                    )!.disabled,
+                );
+            }
+        }
+        assert.equal(
+            Object.keys(
+                (f.state.getState() as { answerDrafts: unknown })
+                    .answerDrafts as object,
+            ).length,
+            64,
+        );
+    } finally {
+        f.close();
+    }
+});
+
 const link = (
     id: string,
     kind: 'external' | 'file' | 'task' = 'file',

@@ -393,7 +393,12 @@ export function activate(context: vscode.ExtensionContext): void {
         const send = (message: BoardUpdate) => {
             if (!closed) void webview.postMessage(message);
         };
-        const unsubscribe = entry.feed.subscribe(send);
+        const unsubscribe = entry.feed.subscribe((message) => {
+            if (message.type === 'snapshot')
+                for (const id of message.snapshot.closedDecisionIds ?? [])
+                    prepared.delete(id);
+            send(message);
+        });
         cleanup = () => {
             entry.views--;
             unsubscribe();
@@ -425,6 +430,13 @@ export function activate(context: vscode.ExtensionContext): void {
                         );
                     } else if (message.type === 'prepare-answer') {
                         try {
+                            if (
+                                !prepared.has(message.id) &&
+                                prepared.size >= 100
+                            )
+                                throw new Error(
+                                    '回答準備の保持上限です。準備済みの回答を完了するかタブを開き直してください',
+                                );
                             assertCurrentFolder(folder);
                             const gateway = await gatewayFor(folder);
                             const row = candidates(

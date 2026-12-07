@@ -1262,6 +1262,13 @@ export function projectBoard(input: {
     return {
         schemaVersion: 1,
         source: input.source,
+        closedDecisionIds: actions
+            .filter(
+                (a) =>
+                    kind(a) === 'decision' &&
+                    (a.done || a.withdrawal !== undefined),
+            )
+            .map((a) => a.id),
         updatedAt: num(input.updatedAt),
         supervisor: supLink,
         warnings: [...new Set(warnings)],

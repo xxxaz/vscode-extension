@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,176 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { buildSync } from 'esbuild';
 import type { BoardUpdate } from '../src/dashboardTypes.ts';
+
+async function waitFor(check: () => boolean) {
+    for (let i = 0; i < 500; i++) {
+        if (check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error('ホスト応答の待機が期限を超えました');
+}
+
+test('実activateの回答準備とtoken照合を通して入力時版と回答原文を保存する', async () => {
+    const app = await host('decision');
+    try {
+        await app.open();
+        await app.refresh();
+        const snap = app.updates.find(
+            (u): u is Extract<BoardUpdate, { type: 'snapshot' }> =>
+                u.type === 'snapshot',
+        )!;
+        const op = snap.snapshot.sections
+            .flatMap((s) => s.cards)
+            .flatMap((c) => c.operations)
+            .find((o) => o.operation === 'answer')!;
+        app.panels[0].webview.receive({
+            type: 'prepare-answer',
+            id: op.id,
+            revision: op.revision,
+        });
+        await waitFor(() =>
+            app.updates.some((u) => u.type === 'answer-prepared'),
+        );
+        const prepared = app.updates.find(
+            (u): u is Extract<BoardUpdate, { type: 'answer-prepared' }> =>
+                u.type === 'answer-prepared',
+        )!;
+        assert.equal(prepared.error, undefined);
+        assert.match(prepared.contextToken!, /^[A-Za-z0-9_-]{32}$/);
+        const raw = '  原文\n空白を維持  ';
+        const registryFile = join(
+            app.root,
+            '.agents/ローカルタスク/監督/registry.json',
+        );
+        const original = await readFile(registryFile, 'utf8');
+        for (const contextToken of [undefined, 'x'.repeat(32)]) {
+            const before = app.updates.length;
+            app.panels[0].webview.receive({
+                type: 'operation',
+                ...op,
+                answer: raw,
+                ...(contextToken ? { contextToken } : {}),
+            });
+            await waitFor(() =>
+                app.updates
+                    .slice(before)
+                    .some((u) => u.type === 'status' && u.failed === true),
+            );
+            const calls = (
+                await readFile(join(app.root, 'calls.jsonl'), 'utf8')
+            )
+                .trim()
+                .split('\n')
+                .map((v) => JSON.parse(v) as string[]);
+            assert.equal(calls.filter((c) => c[0] === 'answer').length, 0);
+        }
+        app.panels[0].webview.receive({
+            type: 'operation',
+            ...op,
+            answer: raw,
+            contextToken: prepared.contextToken,
+        });
+        await waitFor(() =>
+            app.messages.some((m) => m.includes('回答原文と完了')),
+        );
+        const registry = JSON.parse(
+            await readFile(
+                join(app.root, '.agents/ローカルタスク/監督/registry.json'),
+                'utf8',
+            ),
+        );
+        assert.equal(registry.actions[0].answers[0].answer, raw);
+        assert.equal(
+            registry.actions[0].answers[0].requestVersion,
+            prepared.requestVersion,
+        );
+        assert.equal(registry.actions[0].answers[0].respondent, '試験利用者');
+        await app.refresh();
+        await writeFile(registryFile, original);
+        await app.refresh();
+        const before = app.updates.length;
+        app.panels[0].webview.receive({
+            type: 'operation',
+            ...op,
+            answer: raw,
+            contextToken: prepared.contextToken,
+        });
+        await waitFor(() =>
+            app.updates
+                .slice(before)
+                .some((u) => u.type === 'status' && u.failed === true),
+        );
+        const calls = (await readFile(join(app.root, 'calls.jsonl'), 'utf8'))
+            .trim()
+            .split('\n')
+            .map((v) => JSON.parse(v) as string[]);
+        assert.equal(calls.filter((c) => c[0] === 'answer').length, 1);
+    } finally {
+        await app.close();
+    }
+});
+
+test('実ホストで準備失敗または依頼更新後の回答を拒否しCLIへ書き込まない', async () => {
+    for (const fail of [true, false]) {
+        const app = await host('decision');
+        try {
+            await app.open();
+            await app.refresh();
+            const snap = app.updates.find(
+                (u): u is Extract<BoardUpdate, { type: 'snapshot' }> =>
+                    u.type === 'snapshot',
+            )!;
+            const op = snap.snapshot.sections
+                .flatMap((s) => s.cards)
+                .flatMap((c) => c.operations)
+                .find((o) => o.operation === 'answer')!;
+            if (fail) await writeFile(join(app.root, 'prepare-fail'), '1');
+            app.panels[0].webview.receive({
+                type: 'prepare-answer',
+                id: op.id,
+                revision: op.revision,
+            });
+            await waitFor(() =>
+                app.updates.some((u) => u.type === 'answer-prepared'),
+            );
+            const ready = app.updates.find(
+                (u): u is Extract<BoardUpdate, { type: 'answer-prepared' }> =>
+                    u.type === 'answer-prepared',
+            )!;
+            if (fail) assert.match(ready.error!, /準備/);
+            else {
+                const file = join(
+                    app.root,
+                    '.agents/ローカルタスク/監督/registry.json',
+                );
+                const registry = JSON.parse(await readFile(file, 'utf8'));
+                registry.actions[0].text = '更新した依頼';
+                await writeFile(file, JSON.stringify(registry));
+            }
+            const before = app.updates.length;
+            app.panels[0].webview.receive({
+                type: 'operation',
+                ...op,
+                answer: '原文',
+                contextToken: ready.contextToken ?? 'x'.repeat(32),
+            });
+            await waitFor(() =>
+                app.updates
+                    .slice(before)
+                    .some((u) => u.type === 'status' && u.failed === true),
+            );
+            const calls = (
+                await readFile(join(app.root, 'calls.jsonl'), 'utf8')
+            )
+                .trim()
+                .split('\n')
+                .map((v) => JSON.parse(v) as string[]);
+            assert.equal(calls.filter((c) => c[0] === 'answer').length, 0);
+        } finally {
+            await app.close();
+        }
+    }
+});
 
 const require = createRequire(import.meta.url);
 const bundle = buildSync({
@@ -29,11 +199,11 @@ const command = [
 ].join('\n');
 
 async function host(
-    mode: 'normal' | 'retry' | 'removed' | 'untrusted',
+    mode: 'normal' | 'retry' | 'removed' | 'untrusted' | 'decision',
     clipboardError?: Error,
 ) {
     const root = await mkdtemp(join(tmpdir(), 't341-panel-host-'));
-    if (mode === 'normal') {
+    if (mode === 'normal' || mode === 'decision') {
         const ledger = join(root, '.agents', 'ローカルタスク', '監督');
         await mkdir(ledger, { recursive: true });
         await writeFile(
@@ -44,7 +214,8 @@ async function host(
                 actions: [
                     {
                         id: 'U341',
-                        kind: 'execution',
+                        kind: mode === 'decision' ? 'decision' : 'execution',
+                        ...(mode === 'decision' ? { taskId: 'T1' } : {}),
                         text: 'コピーの確認',
                         command,
                         done: false,
@@ -54,6 +225,30 @@ async function host(
             }),
         );
     }
+    const board = join(root, 'fixture-board.cjs');
+    if (mode === 'decision')
+        await writeFile(
+            board,
+            `
+const fs = require('node:fs');
+const path = require('node:path');
+const root = process.env.CLAUDE_PROJECT_DIR;
+const file = path.join(root, '.agents/ローカルタスク/監督/registry.json');
+const args = process.argv.slice(2);
+const registry = JSON.parse(fs.readFileSync(file));
+const row = registry.actions[0];
+fs.appendFileSync(path.join(root, 'calls.jsonl'), JSON.stringify(args)+'\\n');
+if(args[0] === 'answer-context') {
+  if(fs.existsSync(path.join(root, 'prepare-fail'))) throw Error('試験の準備失敗');
+  console.log(JSON.stringify({schemaVersion:1, actionId:row.id, requestVersion:'a'.repeat(64), document:null, request:{text:row.text,doc:null}}));
+} else if(args[0] === 'answer') {
+  const value = key => args[args.indexOf(key)+1];
+  row.done = true;
+  row.answers = [{commandId:value('--command-id'),answer:value('--answer'),respondent:value('--respondent'),requestVersion:value('--request-version')}];
+  fs.writeFileSync(file, JSON.stringify(registry));
+} else throw Error('想定外の試験コマンド');
+`,
+        );
     const uri = (path: string) => ({
         scheme: 'file',
         fsPath: path,
@@ -74,6 +269,19 @@ async function host(
     let reads = 0;
     const disposable = () => ({ dispose() {} });
     const workspace = {
+        getConfiguration() {
+            return {
+                get(key: string, fallback: string) {
+                    return key === 'boardPath'
+                        ? board
+                        : key === 'nodePath'
+                          ? process.execPath
+                          : key === 'runtimeCliPath'
+                            ? 'fixture-runtime.ts'
+                            : fallback;
+                },
+            };
+        },
         workspaceFolders: [folder],
         isTrusted: true,
         createFileSystemWatcher() {
@@ -113,6 +321,11 @@ async function host(
             },
         },
         window: {
+            showInputBox: async () => '試験利用者',
+            showWarningMessage: async () => '記録する',
+            showInformationMessage(message: string) {
+                messages.push(message);
+            },
             registerWebviewViewProvider: disposable,
             registerWebviewPanelSerializer: disposable,
             showErrorMessage(message: string) {
@@ -175,6 +388,7 @@ async function host(
         Buffer,
         console,
         URL,
+        TextEncoder,
         setTimeout,
         clearTimeout,
         require: (id: string) => {
@@ -196,6 +410,7 @@ async function host(
         workspaceState: { get() {}, update: async () => {} },
     });
     return {
+        root,
         panels,
         messages,
         clipboardWrites,

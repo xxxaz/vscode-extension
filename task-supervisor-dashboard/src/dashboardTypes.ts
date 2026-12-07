@@ -52,6 +52,7 @@ export interface BoardSnapshot {
     supervisor?: BoardLink;
     warnings: string[];
     sections: BoardSection[];
+    closedDecisionIds?: string[];
 }
 export type BoardMessage =
     | { type: 'ready' | 'refresh' }

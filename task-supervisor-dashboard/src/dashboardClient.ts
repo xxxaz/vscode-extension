@@ -50,6 +50,7 @@ interface SectionView {
     cards: Map<string, CardView>;
 }
 const operations = new Set(['complete', 'ran', 'answer']);
+const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
 
 function restoreState(value: unknown): SavedState {
     const fallback: SavedState = {
@@ -134,6 +135,11 @@ export function mountBoard(
     const window = doc.defaultView;
     if (!window) throw new Error('一覧を表示するウィンドウがありません');
     const saved = restoreState(state?.getState());
+    let draftBytes = Object.values(saved.answerDrafts).reduce(
+        (total, draft) => total + new TextEncoder().encode(draft.text).length,
+        0,
+    );
+    let scrollTimer: number | undefined;
     const sections = new Map<string, SectionView>();
     const clickActions = new WeakMap<HTMLElement, () => void>();
     const openKeys = new WeakMap<
@@ -210,7 +216,33 @@ export function mountBoard(
             sections: { ...saved.sections },
             cards: { ...saved.cards },
             warningGroups: { ...saved.warningGroups },
+            answerDrafts: { ...saved.answerDrafts },
         });
+    };
+    const persistScroll = () => {
+        if (scrollTimer !== undefined) window.clearTimeout(scrollTimer);
+        scrollTimer = window.setTimeout(() => {
+            scrollTimer = undefined;
+            persist();
+        }, 150);
+    };
+    const saveDraft = (
+        id: string,
+        draft: SavedState['answerDrafts'][string],
+    ) => {
+        const bytes = new TextEncoder().encode(draft.text).length;
+        const previousBytes = new TextEncoder().encode(
+            saved.answerDrafts[id]?.text ?? '',
+        ).length;
+        if (
+            bytes > 128 * 1024 ||
+            draftBytes - previousBytes + bytes > MAX_DRAFT_BYTES
+        )
+            return false;
+        draftBytes += bytes - previousBytes;
+        saved.answerDrafts[id] = draft;
+        persist();
+        return true;
     };
     const jumpToSection = (id: string) => {
         const section = sections.get(id);
@@ -492,6 +524,7 @@ export function mountBoard(
                             !token ||
                             stale ||
                             large ||
+                            view.node.dataset.draftUnsaved === 'true' ||
                             !input.value.trim();
                         recommended.disabled = busy || !!error;
                         review.hidden = !stale && !error;
@@ -502,6 +535,9 @@ export function mountBoard(
                               : '更新された本文と資料を確認しました';
                         review.disabled = busy;
                         hint.textContent =
+                            (view.node.dataset.draftUnsaved === 'true'
+                                ? '下書き保存の合計上限8 MiBを超えています。この入力は未保存です。ほかの回答を完了するか、この入力を短くしてください。'
+                                : undefined) ??
                             error ??
                             (large
                                 ? '回答は128 KiB以内で入力してください。'
@@ -528,21 +564,16 @@ export function mountBoard(
                     });
                     input.addEventListener('input', () => {
                         const previous = saved.answerDrafts[card.id];
-                        if (
-                            new TextEncoder().encode(input.value).length <=
-                            128 * 1024
-                        ) {
-                            saved.answerDrafts[card.id] = {
-                                text: input.value,
-                                revision: previous?.text
-                                    ? previous.revision
-                                    : (view.node.dataset.answerRevision ?? ''),
-                                requestVersion: previous?.text
-                                    ? previous.requestVersion
-                                    : view.node.dataset.requestVersion,
-                            };
-                            persist();
-                        }
+                        const stored = saveDraft(card.id, {
+                            text: input.value,
+                            revision: previous?.text
+                                ? previous.revision
+                                : (view.node.dataset.answerRevision ?? ''),
+                            requestVersion: previous?.text
+                                ? previous.requestVersion
+                                : view.node.dataset.requestVersion,
+                        });
+                        view.node.dataset.draftUnsaved = String(!stored);
                         sync();
                     });
                     clickActions.set(review, () => {
@@ -553,12 +584,12 @@ export function mountBoard(
                             prepare();
                             return;
                         }
-                        saved.answerDrafts[card.id] = {
+                        const stored = saveDraft(card.id, {
                             text: input.value,
                             revision: view.node.dataset.answerRevision ?? '',
                             requestVersion: view.node.dataset.requestVersion,
-                        };
-                        persist();
+                        });
+                        view.node.dataset.draftUnsaved = String(!stored);
                         sync();
                     });
                     container.append(label, hint, send, recommended, review);
@@ -649,6 +680,22 @@ export function mountBoard(
         };
     };
     const render = (next: BoardSnapshot) => {
+        let pruned = false;
+        for (const id of next.closedDecisionIds ?? []) {
+            for (const section of sections.values()) {
+                const view = section.cards.get(id);
+                if (view?.answer) {
+                    view.answer.container.remove();
+                    view.answer = undefined;
+                }
+            }
+            const draft = saved.answerDrafts[id];
+            if (!draft) continue;
+            draftBytes -= new TextEncoder().encode(draft.text).length;
+            delete saved.answerDrafts[id];
+            pruned = true;
+        }
+        if (pruned) persist();
         const previousCards = new Map<string, CardView>();
         for (const section of sections.values()) {
             for (const [id, card] of section.cards) {
@@ -851,7 +898,8 @@ export function mountBoard(
     root.addEventListener('click', onClick);
     root.addEventListener('toggle', onToggle, true);
     filter.addEventListener('input', onInput);
-    doc.addEventListener('scroll', persist, true);
+    doc.addEventListener('scroll', persistScroll, true);
+    window.addEventListener('pagehide', persist);
     post({ type: 'ready' });
     return {
         update(message) {
@@ -917,11 +965,13 @@ export function mountBoard(
         dispose() {
             if (disposed) return;
             persist();
+            if (scrollTimer !== undefined) window.clearTimeout(scrollTimer);
             disposed = true;
             root.removeEventListener('click', onClick);
             root.removeEventListener('toggle', onToggle, true);
             filter.removeEventListener('input', onInput);
-            doc.removeEventListener('scroll', persist, true);
+            doc.removeEventListener('scroll', persistScroll, true);
+            window.removeEventListener('pagehide', persist);
             root.remove();
             sections.clear();
         },
