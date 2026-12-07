@@ -139,3 +139,28 @@ test('準備の正式な非適用拒否だけは参照を解放し、結果不�
             );
     }
 });
+
+test('参照保存後の正式guard例外も未送信として解放し、明示の再確認を許す', async () => {
+    const f = setup();
+    let failed = false;
+    f.backend.guard = async () => {
+        if (f.values.size && !failed) {
+            failed = true;
+            throw Error('正式capabilityの読取り失敗');
+        }
+    };
+    const controller = new ExecutionController(f.state);
+    await assert.rejects(
+        controller.run(f.action, '/fixture', f.backend, f.ui),
+        /送信する前に停止/,
+    );
+    assert.equal(f.values.size, 0);
+    assert.equal(f.commands.length, 0);
+    assert.equal(
+        await controller.run(f.action, '/fixture', f.backend, {
+            ...f.ui,
+            confirm: async () => false,
+        }),
+        undefined,
+    );
+});

@@ -136,12 +136,19 @@ export class RecordConnection {
                 source: this.source,
                 ...operation,
             };
-            if (beforeSend)
-                await withDeadline(
-                    beforeSend(Object.freeze(structuredClone(command))),
-                    this.responseTimeoutMs,
-                );
-            if (!this.writable) throw new Error('送信前に受付が停止しました');
+            if (beforeSend) {
+                // local参照の保存が後から完了して、解放済み参照を再作成しないよう待つ。
+                // 正式read/allowedの期限はそれぞれの呼出し側で検査する。
+                try {
+                    await beforeSend(Object.freeze(structuredClone(command)));
+                } catch (error) {
+                    throw new KnownNotApplied(
+                        `正式受付へ送信する前に停止しました: ${String(error)}`,
+                    );
+                }
+            }
+            if (!this.writable)
+                throw new KnownNotApplied('送信前に受付が停止しました');
             let receipt: Awaited<ReturnType<RecordChannel['submit']>>;
             try {
                 receipt = await withDeadline(

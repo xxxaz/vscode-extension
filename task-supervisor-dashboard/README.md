@@ -123,7 +123,7 @@ code --install-extension <task-supervisor-dashboard-0.2.5.vsixのパス> --force
 
 下書きの本文はワークスペースごとに合計8 MiBまで保持します。上限を超えた新しい入力は画面に残しますが、未保存と表示し送信を止めます。以前の下書きを自動で捨てません。完了・取り下げが台帳で確認できた判断は、下書きと回答準備情報を解放します。単なる一時的な非表示は完了扱いにしません。回答準備情報の保持はタブごとに上限を設け、終端時に解放します。
 
-## 0.2.6候補の専用ターミナル
+## 0.2.6候補の専用ターミナル (2026-12-07)
 
 実行待ちの各行に「実行する」を表示します。whereがdevcontainer/eitherの依頼だけを対象にし、host/studio/console/実行場所未指定は無効にして理由を示します。ワークスペースの信頼、DevContainer側の拡張host、正本のauthorityと実行受付capabilitiesを確認してから操作します。未導入・未対応の場合はボタンを無効にし、旧CLIで代用しません。
 
@@ -155,3 +155,5 @@ node test/terminal-preview.ts /workspace/.codex/worktrees/T337-record-integratio
 | src/contracts/records.ts・tools/sync-record-types.ts                 | 正式checkpointの型・定数の再現生成            |
 
 未送信が確定した改訂拒否と正式な非適用拒否では、準備参照を解放して再確認できます。保存結果不明やclaim後の起動ラッチは解放しません。正式contextの本文・実行場所も一覧と照合し、コマンドが同じまま本文だけ改訂された依頼を無断で採用しません。対応下限の拡張hostでSymbol.disposeが無い場合も、既存と同じ登録済みsymbolへのfallbackを使います。
+
+実行前のローカル参照保存は、後から旧参照を復活させないよう完了を待ちます。その間は同じ項目の追加操作を受けません。正式DB受付へ送る前のguard例外も未送信として解放し、DB送信後の応答不明とは分けます。正式read/allowed/送信の各期限は維持します。

@@ -99,8 +99,29 @@ test('実activateの回答準備とtoken照合を通して入力時版と回答�
         );
         assert.equal(registry.actions[0].answers[0].respondent, '試験利用者');
         await app.refresh();
+        await waitFor(() =>
+            app.updates.some(
+                (u) =>
+                    u.type === 'snapshot' &&
+                    u.snapshot.closedDecisionIds?.includes(op.id) === true,
+            ),
+        );
         await writeFile(registryFile, original);
         await app.refresh();
+        await waitFor(() => {
+            const latest = app.updates
+                .filter((u) => u.type === 'snapshot')
+                .at(-1);
+            return (
+                latest?.type === 'snapshot' &&
+                !latest.snapshot.closedDecisionIds?.includes(op.id) &&
+                latest.snapshot.sections.some((s) =>
+                    s.cards.some((c) =>
+                        c.operations.some((o) => o.operation === 'answer'),
+                    ),
+                )
+            );
+        });
         const before = app.updates.length;
         app.panels[0].webview.receive({
             type: 'operation',

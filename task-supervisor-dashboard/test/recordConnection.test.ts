@@ -428,3 +428,26 @@ test('開示変更は実行前も終了後も版を照合し、保存後の正�
         );
     }
 });
+
+test('遅いlocal参照保存を待ってから未送信を確定し、解放後に参照を復活させない', async () => {
+    const f = fixture(5);
+    let reference = false,
+        finished = false;
+    await assert.rejects(
+        f.connection.prepare('U1', 'request-version', '/fixture', [], {
+            ...f.approval,
+            allowed: async () => !reference,
+            keepReference: async () => {
+                await new Promise((r) => setTimeout(r, 30));
+                reference = true;
+                finished = true;
+            },
+        }),
+        /送信する前に停止/,
+    );
+    assert.equal(finished, true);
+    assert.equal(f.commands.length, 0);
+    reference = false;
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(reference, false);
+});
