@@ -16,6 +16,10 @@ interface SavedState {
     cards: Record<string, boolean>;
     warningGroups: Record<string, boolean>;
     scrollTop: number;
+    answerDrafts: Record<
+        string,
+        { text: string; revision: string; requestVersion?: string }
+    >;
 }
 interface CardView {
     node: HTMLDetailsElement;
@@ -28,6 +32,13 @@ interface CardView {
     links: HTMLElement;
     operations: HTMLElement;
     signature: string;
+    answer?: {
+        container: HTMLElement;
+        send: HTMLButtonElement;
+        recommended: HTMLButtonElement;
+        sync(): void;
+        prepare(): void;
+    };
 }
 interface SectionView {
     node: HTMLDetailsElement;
@@ -48,6 +59,7 @@ function restoreState(value: unknown): SavedState {
         cards: {},
         warningGroups: {},
         scrollTop: 0,
+        answerDrafts: Object.create(null),
     };
     if (!value || typeof value !== 'object') return fallback;
     const v = value as Partial<SavedState>;
@@ -62,6 +74,27 @@ function restoreState(value: unknown): SavedState {
         return result;
     };
     const cards = flags(v.cards);
+    const answerDrafts: SavedState['answerDrafts'] = Object.create(null);
+    if (v.answerDrafts && typeof v.answerDrafts === 'object') {
+        for (const [id, draft] of Object.entries(v.answerDrafts)) {
+            if (
+                /^U\d+[A-Z]*$/.test(id) &&
+                draft &&
+                typeof draft.text === 'string' &&
+                typeof draft.revision === 'string' &&
+                /^[a-f0-9]{64}$/.test(draft.revision) &&
+                new TextEncoder().encode(draft.text).length <= 128 * 1024
+            )
+                answerDrafts[id] = {
+                    text: draft.text,
+                    revision: draft.revision,
+                    ...(typeof draft.requestVersion === 'string' &&
+                    /^[a-f0-9]{64}$/.test(draft.requestVersion)
+                        ? { requestVersion: draft.requestVersion }
+                        : {}),
+                };
+        }
+    }
     for (const [key, open] of Object.entries(cards)) {
         if (!key.startsWith('[')) continue;
         try {
@@ -84,6 +117,7 @@ function restoreState(value: unknown): SavedState {
         sections: flags(v.sections),
         cards,
         warningGroups: flags(v.warningGroups),
+        answerDrafts,
         scrollTop:
             typeof v.scrollTop === 'number' && Number.isFinite(v.scrollTop)
                 ? Math.max(0, v.scrollTop)
@@ -229,8 +263,14 @@ export function mountBoard(
         )) {
             button.disabled = value;
         }
+        for (const section of sections.values())
+            for (const card of section.cards.values()) card.answer?.sync();
     };
-    const sendOperation = (operation: BoardOperation) => {
+    const sendOperation = (
+        operation: BoardOperation,
+        answer?: string,
+        contextToken?: string,
+    ) => {
         if (busy || !operations.has(operation.operation)) return;
         setBusy(true);
         status.hidden = false;
@@ -241,6 +281,8 @@ export function mountBoard(
             operation: operation.operation,
             id: operation.id,
             revision: operation.revision,
+            ...(answer !== undefined ? { answer } : {}),
+            ...(contextToken ? { contextToken } : {}),
         });
     };
     function applyFilter() {
@@ -379,7 +421,7 @@ export function mountBoard(
                 view.operations.querySelectorAll<HTMLButtonElement>('button'),
             ).map((button) => [button.dataset.operation, button]),
         );
-        const buttons: HTMLButtonElement[] = [];
+        const buttons: HTMLElement[] = [];
         if (card.command) {
             const command = card.command;
             const button =
@@ -399,6 +441,168 @@ export function mountBoard(
         }
         for (const operation of card.operations) {
             if (!operations.has(operation.operation)) continue;
+            if (operation.operation === 'answer') {
+                if (!view.answer) {
+                    const container = make('div', 'answer-editor');
+                    const label = make(
+                        'label',
+                        'answer-label',
+                        '回答（原文をそのまま記録）',
+                    );
+                    const input = make('textarea', 'answer-input');
+                    input.rows = 4;
+                    input.readOnly = true;
+                    input.setAttribute('aria-label', `${card.id} の回答`);
+                    input.placeholder = '判断への回答を入力してください';
+                    input.value = saved.answerDrafts[card.id]?.text ?? '';
+                    label.append(input);
+                    const hint = make('p', 'answer-hint');
+                    const send = make('button', 'operation', '回答する');
+                    send.type = 'button';
+                    send.dataset.operation = 'answer';
+                    const recommended = make(
+                        'button',
+                        'operation',
+                        '推奨で進める',
+                    );
+                    recommended.type = 'button';
+                    recommended.dataset.operation = 'answer-recommended';
+                    const review = make(
+                        'button',
+                        'refresh',
+                        '更新された本文と資料を確認しました',
+                    );
+                    review.type = 'button';
+                    const sync = () => {
+                        const current = view.node.dataset.answerRevision ?? '';
+                        const draft = saved.answerDrafts[card.id];
+                        const token = view.node.dataset.contextToken;
+                        const error = view.node.dataset.answerError;
+                        const stale =
+                            !!draft?.text &&
+                            (draft.revision !== current ||
+                                (!!token &&
+                                    draft.requestVersion !==
+                                        view.node.dataset.requestVersion));
+                        const large =
+                            new TextEncoder().encode(input.value).length >
+                            128 * 1024;
+                        send.disabled =
+                            busy ||
+                            !token ||
+                            stale ||
+                            large ||
+                            !input.value.trim();
+                        recommended.disabled = busy || !!error;
+                        review.hidden = !stale && !error;
+                        review.textContent = error
+                            ? '回答の準備を再試行'
+                            : !token
+                              ? '更新内容を読み直す'
+                              : '更新された本文と資料を確認しました';
+                        review.disabled = busy;
+                        hint.textContent =
+                            error ??
+                            (large
+                                ? '回答は128 KiB以内で入力してください。'
+                                : stale
+                                  ? '本文または資料の指定が更新されました。下書きは保持しています。更新内容を確認してから送信してください。'
+                                  : token
+                                    ? '送信前に依頼・資料と回答を確認します。保存結果は画面上部に表示します。'
+                                    : '回答欄を選ぶと、入力時点の依頼と資料の版を確認します。');
+                    };
+                    const prepare = () => {
+                        if (view.node.dataset.contextPending === 'true') return;
+                        view.node.dataset.contextPending = 'true';
+                        delete view.node.dataset.answerError;
+                        input.readOnly = true;
+                        post({
+                            type: 'prepare-answer',
+                            id: card.id,
+                            revision: view.node.dataset.answerRevision ?? '',
+                        });
+                        sync();
+                    };
+                    input.addEventListener('focus', () => {
+                        if (!view.node.dataset.contextToken) prepare();
+                    });
+                    input.addEventListener('input', () => {
+                        const previous = saved.answerDrafts[card.id];
+                        if (
+                            new TextEncoder().encode(input.value).length <=
+                            128 * 1024
+                        ) {
+                            saved.answerDrafts[card.id] = {
+                                text: input.value,
+                                revision: previous?.text
+                                    ? previous.revision
+                                    : (view.node.dataset.answerRevision ?? ''),
+                                requestVersion: previous?.text
+                                    ? previous.requestVersion
+                                    : view.node.dataset.requestVersion,
+                            };
+                            persist();
+                        }
+                        sync();
+                    });
+                    clickActions.set(review, () => {
+                        if (
+                            view.node.dataset.answerError ||
+                            !view.node.dataset.contextToken
+                        ) {
+                            prepare();
+                            return;
+                        }
+                        saved.answerDrafts[card.id] = {
+                            text: input.value,
+                            revision: view.node.dataset.answerRevision ?? '',
+                            requestVersion: view.node.dataset.requestVersion,
+                        };
+                        persist();
+                        sync();
+                    });
+                    container.append(label, hint, send, recommended, review);
+                    view.answer = {
+                        container,
+                        send,
+                        recommended,
+                        sync,
+                        prepare,
+                    };
+                }
+                const editor = view.answer;
+                if (
+                    view.node.dataset.answerRevision &&
+                    view.node.dataset.answerRevision !== operation.revision
+                ) {
+                    delete view.node.dataset.contextToken;
+                    delete view.node.dataset.contextPending;
+                    delete view.node.dataset.answerError;
+                    editor.container
+                        .querySelector<HTMLTextAreaElement>('textarea')
+                        ?.setAttribute('readonly', '');
+                }
+                view.node.dataset.answerRevision = operation.revision;
+                clickActions.set(editor.send, () => {
+                    const draft = saved.answerDrafts[card.id];
+                    if (
+                        !draft?.text.trim() ||
+                        draft.revision !== operation.revision
+                    )
+                        return;
+                    sendOperation(
+                        operation,
+                        draft.text,
+                        view.node.dataset.contextToken,
+                    );
+                });
+                clickActions.set(editor.recommended, () =>
+                    sendOperation(operation, '推奨で'),
+                );
+                editor.sync();
+                buttons.push(editor.container);
+                continue;
+            }
             const button =
                 previousButtons.get(operation.operation) ??
                 make('button', 'operation');
@@ -653,7 +857,49 @@ export function mountBoard(
         update(message) {
             if (disposed) return;
             if (message.type === 'snapshot') render(message.snapshot);
-            else {
+            else if (message.type === 'answer-prepared') {
+                for (const section of sections.values())
+                    for (const card of section.cards.values()) {
+                        if (
+                            card.node.dataset.cardId !== message.id ||
+                            card.node.dataset.answerRevision !==
+                                message.revision ||
+                            !card.answer
+                        )
+                            continue;
+                        delete card.node.dataset.contextPending;
+                        if (message.error) {
+                            card.node.dataset.answerError = message.error;
+                            delete card.node.dataset.contextToken;
+                        } else if (
+                            message.contextToken &&
+                            message.requestVersion
+                        ) {
+                            card.node.dataset.contextToken =
+                                message.contextToken;
+                            card.node.dataset.requestVersion =
+                                message.requestVersion;
+                            delete card.node.dataset.answerError;
+                        }
+                        const input =
+                            card.answer.container.querySelector<HTMLTextAreaElement>(
+                                'textarea',
+                            );
+                        if (input)
+                            input.readOnly = !card.node.dataset.contextToken;
+                        card.answer.sync();
+                    }
+            } else {
+                if (message.failed)
+                    for (const section of sections.values())
+                        for (const card of section.cards.values()) {
+                            if (!card.answer) continue;
+                            delete card.node.dataset.contextToken;
+                            card.node.dataset.answerError = message.message;
+                            card.answer.container
+                                .querySelector<HTMLTextAreaElement>('textarea')
+                                ?.setAttribute('readonly', '');
+                        }
                 setBusy(message.busy ?? false);
                 status.hidden = !message.message;
                 status.dataset.state = message.failed

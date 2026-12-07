@@ -230,7 +230,7 @@ test('依頼の全文・コマンド・資料・推奨回答と原票の追加�
     assert.equal(card.title, '短い見出し');
     assert.equal(card.badge, '判断 · 優先度 3');
     assert.match(fields(card), /<script>外部の原文<\/script>\n全文/);
-    assert.match(fields(card), /推奨回答: 推奨で進める/);
+    assert.match(fields(card), /推奨の選択:.*回答原文「推奨で」/);
     assert.equal(
         card.fields.find((f) => f.label === 'コマンド・手順')?.pre,
         true,

@@ -44,6 +44,14 @@ board = mountBoard(
                 state: 'info',
                 message: 'プレビューを更新しました。台帳は変更していません。',
             });
+        } else if (message.type === 'prepare-answer') {
+            board?.update({
+                type: 'answer-prepared',
+                id: message.id,
+                revision: message.revision,
+                requestVersion: message.revision,
+                contextToken: 'p'.repeat(32),
+            });
         } else if (message.type === 'operation') {
             board?.update({
                 type: 'status',

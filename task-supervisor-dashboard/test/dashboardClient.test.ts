@@ -10,6 +10,174 @@ import type {
 } from '../src/dashboardTypes.ts';
 import { boardHtml } from '../src/dashboardWebview.ts';
 
+test('判断行の原文回答と推奨でを送信し、更新時は下書きを保持して再確認を求める', () => {
+    const f = setup();
+    try {
+        const value = snapshot();
+        const row = value.sections[0].cards[0];
+        row.operations = [
+            {
+                operation: 'answer',
+                id: row.id,
+                revision: 'a'.repeat(64),
+                label: '回答する',
+            },
+        ];
+        f.update(value);
+        const input =
+            f.host.querySelector<HTMLTextAreaElement>('.answer-input')!;
+        const send = f.host.querySelector<HTMLButtonElement>(
+            '[data-operation="answer"]',
+        )!;
+        assert(send.disabled);
+        input.focus();
+        assert.equal(f.messages.at(-1)?.type, 'prepare-answer');
+        f.mounted.update({
+            type: 'answer-prepared',
+            id: row.id,
+            revision: 'a'.repeat(64),
+            contextToken: 'c'.repeat(32),
+            requestVersion: 'd'.repeat(64),
+        });
+        input.value = '  原文\nを保つ  ';
+        input.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+        send.click();
+        assert.deepEqual(f.messages.at(-1), {
+            type: 'operation',
+            operation: 'answer',
+            id: row.id,
+            revision: 'a'.repeat(64),
+            answer: input.value,
+            contextToken: 'c'.repeat(32),
+        });
+        f.mounted.update({
+            type: 'status',
+            failed: true,
+            message: '未送信: API未対応',
+        });
+        row.operations[0].revision = 'b'.repeat(64);
+        row.fields[0].parts[0].text = '更新した判断の全文';
+        f.update(value);
+        assert.equal(f.host.querySelector('.answer-input'), input);
+        assert.equal(input.value, '  原文\nを保つ  ');
+        assert(send.disabled);
+        assert(f.host.textContent?.includes('本文または資料の指定が更新'));
+        f.mounted.update({
+            type: 'answer-prepared',
+            id: row.id,
+            revision: 'b'.repeat(64),
+            contextToken: 'e'.repeat(32),
+            requestVersion: 'f'.repeat(64),
+        });
+        const review = Array.from(
+            f.host.querySelectorAll<HTMLButtonElement>('.answer-editor button'),
+        ).find((b) => b.textContent?.includes('確認しました'))!;
+        review.click();
+        assert(!send.disabled);
+        f.click('[data-operation="answer-recommended"]');
+        assert.deepEqual(f.messages.at(-1), {
+            type: 'operation',
+            operation: 'answer',
+            id: row.id,
+            revision: 'b'.repeat(64),
+            answer: '推奨で',
+        });
+    } finally {
+        f.close();
+    }
+});
+
+test('判断の下書きはReload相当の再マウントでも復元し、空白とUTF8上限超過を送らない', () => {
+    const f = setup();
+    let restored: ReturnType<typeof setup> | undefined;
+    try {
+        const value = snapshot();
+        const row = value.sections[0].cards[0];
+        row.operations = [
+            {
+                operation: 'answer',
+                id: row.id,
+                revision: 'a'.repeat(64),
+                label: '回答する',
+            },
+        ];
+        f.update(value);
+        const input =
+            f.host.querySelector<HTMLTextAreaElement>('.answer-input')!;
+        f.mounted.update({
+            type: 'answer-prepared',
+            id: row.id,
+            revision: 'a'.repeat(64),
+            contextToken: 'c'.repeat(32),
+            requestVersion: 'd'.repeat(64),
+        });
+        input.value = '保存する\n下書き';
+        input.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+        restored = setup(f.state.getState());
+        restored.update(value);
+        assert.equal(
+            restored.host.querySelector<HTMLTextAreaElement>('.answer-input')!
+                .value,
+            input.value,
+        );
+        input.value = 'あ'.repeat(50_000);
+        input.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+        assert(
+            f.host.querySelector<HTMLButtonElement>(
+                '[data-operation="answer"]',
+            )!.disabled,
+        );
+        assert.equal(input.value.length, 50_000);
+    } finally {
+        restored?.close();
+        f.close();
+    }
+});
+
+test('回答受付未対応時は理由を表示し、送信と推奨ボタンを無効にして再試行できる', () => {
+    const f = setup();
+    try {
+        const value = snapshot();
+        const row = value.sections[0].cards[0];
+        row.operations = [
+            {
+                operation: 'answer',
+                id: row.id,
+                revision: 'a'.repeat(64),
+                label: '回答する',
+            },
+        ];
+        f.update(value);
+        const input = f.host.querySelector<HTMLTextAreaElement>('textarea')!;
+        input.focus();
+        f.mounted.update({
+            type: 'answer-prepared',
+            id: row.id,
+            revision: 'a'.repeat(64),
+            error: '回答API未対応・未送信',
+        });
+        assert(input.readOnly);
+        assert(f.host.textContent?.includes('回答API未対応・未送信'));
+        assert(
+            f.host.querySelector<HTMLButtonElement>(
+                '[data-operation="answer"]',
+            )!.disabled,
+        );
+        assert(
+            f.host.querySelector<HTMLButtonElement>(
+                '[data-operation="answer-recommended"]',
+            )!.disabled,
+        );
+        const retry = Array.from(
+            f.host.querySelectorAll<HTMLButtonElement>('.answer-editor button'),
+        ).find((b) => b.textContent === '回答の準備を再試行')!;
+        retry.click();
+        assert.equal(f.messages.at(-1)?.type, 'prepare-answer');
+    } finally {
+        f.close();
+    }
+});
+
 const link = (
     id: string,
     kind: 'external' | 'file' | 'task' = 'file',

@@ -25,6 +25,57 @@ const action = (extra: Partial<Action> = {}): Action => ({
     done: false,
     ...extra,
 });
+
+test('行内回答は別エディタへ移らず原文のまま保存し、確認取消時は書き込まない', async () => {
+    const f = await setup(action({ kind: 'decision', command: undefined }));
+    try {
+        f.ui.choice = async () => {
+            throw Error('行内入力で選択画面は開かない');
+        };
+        f.ui.answerInput = async () => {
+            throw Error('行内入力で別エディタは開かない');
+        };
+        const raw = '  原文\n推奨とは別の回答  ';
+        f.ui.confirm = async () => false;
+        await record('answer', f.ledger, f.ui, f.drafts, {
+            id: f.a.id,
+            revision: revision(f.a),
+            answer: raw,
+        });
+        assert(!f.a.done);
+        assert(!f.calls.some((c) => c[0] === 'answer'));
+        f.ui.confirm = async () => true;
+        await record('answer', f.ledger, f.ui, f.drafts, {
+            id: f.a.id,
+            revision: revision(f.a),
+            answer: raw,
+        });
+        assert.deepEqual(f.errors, []);
+        assert.equal(f.a.answers![0].answer, raw);
+    } finally {
+        await rm(f.root, { recursive: true, force: true });
+    }
+});
+
+test('入力開始時に準備したcontextは送信時に取り直さず、同じ版を回答へ渡す', async () => {
+    const f = await setup(action({ kind: 'decision', command: undefined }));
+    try {
+        const prepared = await f.ledger.answerContext(f.a);
+        f.ledger.answerContext = async () => {
+            throw Error('入力後に版を取り直してはいけない');
+        };
+        await record('answer', f.ledger, f.ui, f.drafts, {
+            id: f.a.id,
+            revision: revision(f.a),
+            answer: '原文',
+            prepared,
+        });
+        assert.deepEqual(f.errors, []);
+        assert.equal(f.a.answers![0].requestVersion, prepared.requestVersion);
+    } finally {
+        await rm(f.root, { recursive: true, force: true });
+    }
+});
 async function setup(a: Action) {
     const root = await mkdtemp(join(tmpdir(), 'supervisor-actions-'));
     const dir = join(root, '.agents/ローカルタスク/監督');
@@ -169,7 +220,7 @@ test('推奨回答は固定の推奨文を保存する', async () => {
     );
     f.ui.choice = async () => 'recommended';
     await record('answer', f.ledger, f.ui, f.drafts);
-    assert.equal(f.a.answers![0].answer, '推奨で進める');
+    assert.equal(f.a.answers![0].answer, '推奨で');
 });
 test('古いCLIのhelp出力を回答API成功として扱わない', async () => {
     await using f = await setup(

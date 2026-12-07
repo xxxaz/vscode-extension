@@ -17,6 +17,7 @@ export interface Action {
     ranAt?: number;
     priority?: number;
     createdAt?: number;
+    updatedAt?: number;
     doc?: string;
     holdReason?: string;
     withdrawal?: unknown;
@@ -153,11 +154,20 @@ export class Ledger implements ActionGateway {
         documentVersion?: string,
     ): Promise<AnswerContext> {
         await this.current(row, 'answer');
-        const output = await this.run([
-            'answer-context',
-            row.id,
-            ...(documentVersion ? ['--document-version', documentVersion] : []),
-        ]);
+        let output: string;
+        try {
+            output = await this.run([
+                'answer-context',
+                row.id,
+                ...(documentVersion
+                    ? ['--document-version', documentVersion]
+                    : []),
+            ]);
+        } catch (error) {
+            throw new Error(
+                `判断の回答受付を利用できません。回答は送信していません。answer-context/answer対応版のboard.tsが必要です。下書きを残して再試行してください。詳細: ${String(error)}`,
+            );
+        }
         let context: AnswerContext;
         try {
             context = JSON.parse(output) as AnswerContext;

@@ -7,7 +7,12 @@ import * as vscode from 'vscode';
 import { type Interaction, record } from './actions.ts';
 import { captureAnswer } from './answerEditor.ts';
 import { createGateway } from './backend.ts';
-import type { Operation } from './boardClient.ts';
+import {
+    type AnswerContext,
+    candidates,
+    type Operation,
+    revision,
+} from './boardClient.ts';
 import { BoardFeed } from './boardFeed.ts';
 import {
     copyBoardCommand,
@@ -183,6 +188,8 @@ export function activate(context: vscode.ExtensionContext): void {
             folder: vscode.WorkspaceFolder;
             id: string;
             revision: string;
+            answer?: string;
+            prepared?: AnswerContext;
         },
     ): Promise<void> => {
         if (
@@ -378,6 +385,10 @@ export function activate(context: vscode.ExtensionContext): void {
         if (closed) return;
         assertCurrentFolder(folder);
         const webview = owner.webview;
+        const prepared = new Map<
+            string,
+            { token: string; revision: string; context: AnswerContext }
+        >();
         entry.views++;
         const send = (message: BoardUpdate) => {
             if (!closed) void webview.postMessage(message);
@@ -412,6 +423,61 @@ export function activate(context: vscode.ExtensionContext): void {
                             false,
                             'success',
                         );
+                    } else if (message.type === 'prepare-answer') {
+                        try {
+                            assertCurrentFolder(folder);
+                            const gateway = await gatewayFor(folder);
+                            const row = candidates(
+                                await gateway.read(),
+                                'answer',
+                            ).find(
+                                (a) =>
+                                    a.id === message.id &&
+                                    revision(a) === message.revision,
+                            );
+                            if (!row)
+                                throw new Error(
+                                    '判断の本文が更新されました。一覧を更新してください',
+                                );
+                            let documentVersion: string | undefined;
+                            if (/^https?:\/\//i.test(row.doc ?? '')) {
+                                documentVersion =
+                                    await vscode.window.showInputBox({
+                                        title: `資料 ${row.doc} を確認した版（改訂番号など）`,
+                                        ignoreFocusOut: true,
+                                    });
+                                if (!documentVersion?.trim())
+                                    throw new Error(
+                                        'URL資料を確認した版を入力してください',
+                                    );
+                            }
+                            const answerContext = await gateway.answerContext(
+                                row,
+                                documentVersion,
+                            );
+                            assertCurrentFolder(folder);
+                            const token = randomBytes(24).toString('base64url');
+                            prepared.set(message.id, {
+                                token,
+                                revision: message.revision,
+                                context: answerContext,
+                            });
+                            send({
+                                type: 'answer-prepared',
+                                id: message.id,
+                                revision: message.revision,
+                                requestVersion: answerContext.requestVersion,
+                                contextToken: token,
+                            });
+                        } catch (error) {
+                            prepared.delete(message.id);
+                            send({
+                                type: 'answer-prepared',
+                                id: message.id,
+                                revision: message.revision,
+                                error: `回答を準備できませんでした。${String(error)}`,
+                            });
+                        }
                     } else if (message.type === 'operation') {
                         if (
                             !entry.feed.current ||
@@ -420,10 +486,28 @@ export function activate(context: vscode.ExtensionContext): void {
                             throw new Error(
                                 '一覧の依頼が変わりました。最新の行を確認してください',
                             );
+                        const answerContext = prepared.get(message.id);
+                        if (
+                            message.answer !== undefined &&
+                            message.answer !== '推奨で' &&
+                            (!answerContext ||
+                                message.contextToken !== answerContext.token ||
+                                message.revision !== answerContext.revision)
+                        )
+                            throw new Error(
+                                '回答入力時の依頼と資料の確認情報がありません。回答欄を選び直してください',
+                            );
                         await perform(message.operation, {
                             folder,
                             id: message.id,
                             revision: message.revision,
+                            ...(message.answer !== undefined
+                                ? { answer: message.answer }
+                                : {}),
+                            ...(message.contextToken &&
+                            answerContext?.token === message.contextToken
+                                ? { prepared: answerContext.context }
+                                : {}),
                         });
                     } else if (message.type === 'open') {
                         const link =

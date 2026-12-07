@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
     type Action,
+    type AnswerContext,
     candidates,
     type Operation,
     type PendingAnswer,
@@ -28,7 +29,12 @@ export async function record(
     ledger: ActionGateway,
     ui: Interaction,
     drafts: Drafts,
-    selected?: { id: string; revision: string },
+    selected?: {
+        id: string;
+        revision: string;
+        answer?: string;
+        prepared?: AnswerContext;
+    },
 ): Promise<void> {
     let pending: PendingAnswer | undefined;
     let previous: PendingAnswer | undefined;
@@ -109,7 +115,9 @@ export async function record(
             return;
         }
         let documentVersion: string | undefined;
-        if (/^https?:\/\//i.test(row.doc ?? '')) {
+        if (selected?.prepared && /^https?:\/\//i.test(row.doc ?? ''))
+            documentVersion = selected.prepared.document?.version;
+        else if (/^https?:\/\//i.test(row.doc ?? '')) {
             documentVersion = await ui.input(
                 `資料 ${row.doc} を確認した版（改訂番号など）`,
             );
@@ -117,7 +125,9 @@ export async function record(
             if (!documentVersion.trim())
                 throw new Error('URL資料を確認した版を入力してください');
         }
-        const context = await ledger.answerContext(row, documentVersion);
+        const context =
+            selected?.prepared ??
+            (await ledger.answerContext(row, documentVersion));
         if (
             !(await ui.confirm(
                 `${row.id} の依頼と資料を確認してください`,
@@ -125,12 +135,14 @@ export async function record(
             ))
         )
             return;
-        const mode = await ui.choice();
+        const mode =
+            selected?.answer === undefined ? await ui.choice() : 'custom';
         if (!mode) return;
         const answer =
-            mode === 'recommended'
-                ? '推奨で進める'
-                : await ui.answerInput(previous?.answer);
+            selected?.answer ??
+            (mode === 'recommended'
+                ? '推奨で'
+                : await ui.answerInput(previous?.answer));
         if (answer === undefined) return;
         if (!answer.trim())
             throw new Error('空白以外を含む回答を入力してください');

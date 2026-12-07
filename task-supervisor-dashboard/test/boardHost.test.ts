@@ -1,4 +1,37 @@
 import assert from 'node:assert/strict';
+
+test('行内回答メッセージの原文と準備tokenを保持し、他操作の回答添付や上限超過を拒否する', () => {
+    const value = {
+        type: 'operation',
+        operation: 'answer',
+        id: 'U123',
+        revision: 'a'.repeat(64),
+        answer: '  原文\n保存  ',
+        contextToken: 'b'.repeat(32),
+    };
+    assert.deepEqual(parseBoardMessage(value), value);
+    assert.equal(
+        parseBoardMessage({ ...value, operation: 'complete' }),
+        undefined,
+    );
+    assert.equal(
+        parseBoardMessage({ ...value, answer: 'あ'.repeat(50_000) }),
+        undefined,
+    );
+    assert.equal(
+        parseBoardMessage({ ...value, contextToken: '../任意' }),
+        undefined,
+    );
+    assert.deepEqual(
+        parseBoardMessage({
+            type: 'prepare-answer',
+            id: 'U123',
+            revision: 'a'.repeat(64),
+        }),
+        { type: 'prepare-answer', id: 'U123', revision: 'a'.repeat(64) },
+    );
+});
+
 import { readFile } from 'node:fs/promises';
 import { posix, win32 } from 'node:path';
 import { test } from 'node:test';

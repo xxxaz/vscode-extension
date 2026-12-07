@@ -226,7 +226,8 @@ function request(value: unknown): Request {
         'answer',
     ])
         opt(r[key], str);
-    for (const key of ['ranAt', 'doneAt', 'priority']) opt(r[key], num);
+    for (const key of ['ranAt', 'doneAt', 'priority', 'updatedAt'])
+        opt(r[key], num);
     opt(r.needsOk, bool);
     opt(r.after, strings);
     if (r.kind !== undefined && r.kind !== 'execution' && r.kind !== 'decision')
@@ -734,6 +735,14 @@ export function projectBoard(input: {
             ),
             field('依頼の全文', text(v.text)),
             field('依頼日時', text(time(v.createdAt))),
+            field(
+                '更新日時',
+                text(
+                    v.updatedAt === undefined
+                        ? '台帳に更新時刻の記録なし'
+                        : time(v.updatedAt),
+                ),
+            ),
         ];
         if (v.command !== undefined)
             fields.push({
@@ -754,7 +763,14 @@ export function projectBoard(input: {
                 ),
             );
         if (kind(v) === 'decision')
-            fields.push(field('推奨回答', text('推奨で進める')));
+            fields.push(
+                field(
+                    '推奨の選択',
+                    text(
+                        '本文と資料に記載された推奨を確認し、「推奨で進める」で回答原文「推奨で」を記録します。',
+                    ),
+                ),
+            );
         if (hold(v, actions))
             fields.push(
                 field('保留理由・再開条件', text(hold(v, actions) ?? '')),

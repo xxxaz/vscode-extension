@@ -57,9 +57,25 @@ export type BoardMessage =
     | { type: 'ready' | 'refresh' }
     | { type: 'open'; linkId: string }
     | { type: 'copy-command'; id: string; revision: string }
-    | { type: 'operation'; operation: Operation; id: string; revision: string };
+    | { type: 'prepare-answer'; id: string; revision: string }
+    | {
+          type: 'operation';
+          operation: Operation;
+          id: string;
+          revision: string;
+          answer?: string;
+          contextToken?: string;
+      };
 export type BoardUpdate =
     | { type: 'snapshot'; snapshot: BoardSnapshot }
+    | {
+          type: 'answer-prepared';
+          id: string;
+          revision: string;
+          requestVersion?: string;
+          contextToken?: string;
+          error?: string;
+      }
     | {
           type: 'status';
           message: string;

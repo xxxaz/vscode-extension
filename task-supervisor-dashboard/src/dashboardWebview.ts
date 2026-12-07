@@ -89,6 +89,11 @@ pre.field-value { font-family: var(--vscode-editor-font-family, ui-monospace, mo
 code { font-family: var(--vscode-editor-font-family, ui-monospace, monospace); font-size: .95em; }
 .card-links { display: flex; flex-wrap: wrap; gap: 7px 16px; margin-top: 12px; }
 .operations { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; }
+.answer-editor { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.answer-label, .answer-hint { flex: 1 1 100%; }
+.answer-input { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; padding: 8px; resize: vertical; color: var(--vscode-input-foreground, var(--fg)); background: var(--vscode-input-background, var(--surface)); border: 1px solid var(--vscode-input-border, var(--border)); font: inherit; }
+.answer-input:focus { outline: 1px solid var(--vscode-focusBorder); }
+.answer-hint { margin: 0; color: var(--vscode-descriptionForeground, var(--fg)); }
 .section-empty, .board-empty { color: var(--muted); padding: 18px 0; }
 @media (max-width: 520px) { .board { padding: 14px 12px 32px; } h1 { font-size: 1.3rem; } .heading-row { gap: 8px; } .field { display: block; } dt { margin-bottom: 5px; } .card-summary { padding: 10px; } .card-body { padding: 2px 10px 12px; } .counts { gap: 6px 10px; } .refresh, .operation { padding: 5px 9px; } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }

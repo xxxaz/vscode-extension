@@ -22,7 +22,7 @@
 
 ## 警告をまとめて表示する
 
-0.2.4では、GitHubの取得失敗やActionsの同じ原因・job・annotationを、件数付きの1行にまとめます。対象PR・ブランチ・見つからないセッションIDと警告の原文は、行を開くと全文を確認できます。件数は狭い表示でも先頭に表示します。異なる原因・job・HTTP codeは別のグループに残し、未知形式は同文だけをまとめます。
+0.2.5では、GitHubの取得失敗やActionsの同じ原因・job・annotationを、件数付きの1行にまとめます。対象PR・ブランチ・見つからないセッションIDと警告の原文は、行を開くと全文を確認できます。件数は狭い表示でも先頭に表示します。異なる原因・job・HTTP codeは別のグループに残し、未知形式は同文だけをまとめます。
 
 警告グループは対象や件数が変わっても同じDOMを使い、開閉状態・検索・フォーカス・スクロールを保持します。開閉状態はReload後も復元します。warningGroups.tsは表示の集約だけを担当し、BoardSnapshotの警告原文・CLI・台帳の分類や操作を変更しません。
 
@@ -85,12 +85,12 @@ npm run test:board-parity -- <task-supervisorのディレクトリ> <workspace-r
 手動導入では、VS Codeを動かす環境の端末で次を実行します。コンテナの構成へ入れる前にもVSIXから試せます。
 
 ```sh
-code --install-extension <task-supervisor-dashboard-0.2.4.vsixのパス> --force
+code --install-extension <task-supervisor-dashboard-0.2.5.vsixのパス> --force
 ```
 
 導入後はコマンドパレットで **Developer: Reload Window（開発者: ウィンドウの再読み込み）** を実行し、**Task Supervisor: 監督のダッシュボードを開く** を選びます。手元のVS Codeへ入れる場合は、NodeとCLIのマシン設定をローカルのパスへ合わせてください。表示だけのプレビュー検証と、VS Codeでの実CLI操作の受入は区別します。
 
-既存CI matrixが検査とVSIX生成を行い、`task-supervisor-dashboard-v0.2.4` タグでRelease workflowが `task-supervisor-dashboard-0.2.4.vsix` を配布します。push・公開・標準のコンテナ再作成は開発者が行います。
+既存CI matrixが検査とVSIX生成を行い、`task-supervisor-dashboard-v0.2.5` タグでRelease workflowが `task-supervisor-dashboard-0.2.5.vsix` を配布します。push・公開・標準のコンテナ再作成は開発者が行います。
 
 ## 実装の配置
 
@@ -111,3 +111,11 @@ code --install-extension <task-supervisor-dashboard-0.2.4.vsixのパス> --force
 | `test/`                                                    | 振舞い・差分更新・読取り・実CLI補助・画面プレビュー          |
 
 本文はテキストノードとして表示し、Webviewから実行ファイル・任意のCLI引数・任意URLを受け付けません。リンクも現在の表示にあるIDから解決します。CSPはnonce付きの固定スクリプトとCSSに限定します。
+
+## 判断への行内回答（12/07要求）
+
+判断行を開くと依頼全文・資料リンク・更新日時と回答欄を表示します。更新日時を正本が記録していない場合は未記録と表示します。本文の変更は差分更新します。回答欄を選ぶと正式CLIから依頼・資料版を取得し、その版に対して回答原文を送ります。原文の改行と前後空白を保持します。「推奨で進める」は本文・資料の推奨に対する原文「推奨で」を記録します。送信前に依頼と資料、回答者と回答原文を確認し、保存後の読戻しが成功したときだけ成功と表示します。
+
+依頼や資料が更新された場合は入力を残し、内容の再確認を求めます。更新・Reloadで下書き・検索・開閉・スクロールを保持します。旧版の未保存送信がある場合は同じ操作IDによる回復を先に行います。
+
+回答にはboard.tsの正式なanswer-context/answerが必要です。既定supervisor-watchが旧3d2e版の場合は未対応の理由を表示し、回答を成功扱いにしません。常駐部の正本を検知した後で旧CLIへ戻しません。APIの正式反映はT337/T344、配布とイメージへの固定版反映はT485と調整します。0.2.4の固定候補は保全します。

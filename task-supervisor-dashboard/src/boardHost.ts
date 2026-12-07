@@ -22,7 +22,7 @@ export function parseBoardMessage(value: unknown): BoardMessage | undefined {
     )
         return { type: 'open', linkId: value.linkId };
     if (
-        value.type === 'copy-command' &&
+        (value.type === 'copy-command' || value.type === 'prepare-answer') &&
         'id' in value &&
         typeof value.id === 'string' &&
         /^U\d+[A-Z]*$/.test(value.id) &&
@@ -30,7 +30,7 @@ export function parseBoardMessage(value: unknown): BoardMessage | undefined {
         typeof value.revision === 'string' &&
         /^[a-f0-9]{64}$/.test(value.revision)
     )
-        return { type: 'copy-command', id: value.id, revision: value.revision };
+        return { type: value.type, id: value.id, revision: value.revision };
     if (
         value.type === 'operation' &&
         'operation' in value &&
@@ -43,13 +43,32 @@ export function parseBoardMessage(value: unknown): BoardMessage | undefined {
         'revision' in value &&
         typeof value.revision === 'string' &&
         /^[a-f0-9]{64}$/.test(value.revision)
-    )
+    ) {
+        if (
+            'answer' in value &&
+            (value.operation !== 'answer' ||
+                typeof value.answer !== 'string' ||
+                new TextEncoder().encode(value.answer).length > 128 * 1024)
+        )
+            return;
+        if (
+            'contextToken' in value &&
+            (value.operation !== 'answer' ||
+                typeof value.contextToken !== 'string' ||
+                !/^[A-Za-z0-9_-]{32}$/.test(value.contextToken))
+        )
+            return;
         return {
             type: 'operation',
             operation: value.operation,
             id: value.id,
             revision: value.revision,
+            ...('answer' in value ? { answer: value.answer as string } : {}),
+            ...('contextToken' in value
+                ? { contextToken: value.contextToken as string }
+                : {}),
         };
+    }
 }
 export async function copyBoardCommand(
     snapshot: BoardSnapshot,
