@@ -1,5 +1,15 @@
 import type { Operation } from './boardClient.ts';
 
+export const EXECUTION_PLACES = {
+    host: 'ホスト OS',
+    devcontainer: 'DevContainer',
+    either: 'どちらでも（ホスト OS / DevContainer）',
+    studio: 'Studio',
+    console: 'コンソール',
+    unset: '未設定',
+} as const;
+export type ExecutionPlace = keyof typeof EXECUTION_PLACES;
+
 export type BoardTarget =
     | { kind: 'task'; id: string }
     | { kind: 'file'; path: string }
@@ -36,6 +46,7 @@ export interface BoardCard {
     operations: BoardOperation[];
     command?: { id: string; revision: string; text: string };
     execution?: { id: string; revision: string; reason?: string };
+    executionPlace?: ExecutionPlace;
 }
 export interface BoardSection {
     id: string;

@@ -61,6 +61,7 @@ export function sampleSnapshot(): BoardSnapshot {
         {
             ...baseAction,
             id: 'U1',
+            executionWhere: 'host',
             taskId: 'T1',
             priority: 1,
             kind: 'execution',
@@ -72,6 +73,7 @@ export function sampleSnapshot(): BoardSnapshot {
         {
             ...baseAction,
             id: 'U2',
+            executionWhere: 'devcontainer',
             taskId: 'T2',
             priority: 2,
             kind: 'execution',
@@ -135,6 +137,19 @@ export function sampleSnapshot(): BoardSnapshot {
             ranAt: now - 30_000,
         },
     ];
+    for (const [index, executionWhere] of [
+        'either',
+        'studio',
+        'console',
+        undefined,
+    ].entries())
+        actions.push({
+            ...actions[0],
+            id: `U${index + 8}`,
+            executionWhere,
+            summary: `実行場所の確認 ${executionWhere ?? '未設定'}`,
+            text: '構造化された実行場所の値を表示します。本文の「実行場所: ホスト OS」からは推測しません。',
+        });
     const sessions = Object.fromEntries(
         tasks.map((value) => [
             `codex:preview-${value.id}`,

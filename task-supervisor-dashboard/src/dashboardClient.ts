@@ -1,17 +1,20 @@
-import type {
-    BoardCard,
-    BoardLink,
-    BoardMessage,
-    BoardOperation,
-    BoardSection,
-    BoardSnapshot,
-    BoardUpdate,
+import {
+    type BoardCard,
+    type BoardLink,
+    type BoardMessage,
+    type BoardOperation,
+    type BoardSection,
+    type BoardSnapshot,
+    type BoardUpdate,
+    EXECUTION_PLACES,
+    type ExecutionPlace,
 } from './dashboardTypes.ts';
 import { groupWarnings } from './warningGroups.ts';
 
 interface SavedState {
     version: 1;
     query: string;
+    executionPlaceFilter: 'all' | ExecutionPlace;
     sections: Record<string, boolean>;
     cards: Record<string, boolean>;
     warningGroups: Record<string, boolean>;
@@ -26,6 +29,7 @@ interface CardView {
     summary: HTMLElement;
     id: HTMLElement;
     badge: HTMLElement;
+    place: HTMLElement;
     title: HTMLElement;
     excerpt: HTMLElement;
     fields: HTMLElement;
@@ -57,6 +61,7 @@ function restoreState(value: unknown): SavedState {
     const fallback: SavedState = {
         version: 1,
         query: '',
+        executionPlaceFilter: 'all',
         sections: {},
         cards: {},
         warningGroups: {},
@@ -116,6 +121,11 @@ function restoreState(value: unknown): SavedState {
     return {
         version: 1,
         query: typeof v.query === 'string' ? v.query : '',
+        executionPlaceFilter:
+            typeof v.executionPlaceFilter === 'string' &&
+            Object.hasOwn(EXECUTION_PLACES, v.executionPlaceFilter)
+                ? v.executionPlaceFilter
+                : 'all',
         sections: flags(v.sections),
         cards,
         warningGroups: flags(v.warningGroups),
@@ -200,7 +210,26 @@ export function mountBoard(
     filter.value = saved.query;
     filter.setAttribute('aria-label', '一覧を検索');
     filterLabel.append(filter);
-    header.append(headingRow, metadata, supervisor, counts, filterLabel);
+    const placeLabel = make(
+        'label',
+        'filter-label',
+        '実行場所（実行依頼のみ）',
+    );
+    const placeFilter = make('select', 'filter execution-place-filter');
+    placeFilter.setAttribute('aria-label', '実行場所で絞り込む');
+    const allPlaces = make('option', '', 'すべての実行場所');
+    allPlaces.value = 'all';
+    placeFilter.append(allPlaces);
+    for (const [value, label] of Object.entries(EXECUTION_PLACES)) {
+        const option = make('option', '', label);
+        option.value = value;
+        placeFilter.append(option);
+    }
+    placeFilter.value = saved.executionPlaceFilter;
+    placeLabel.append(placeFilter);
+    const filters = make('div', 'filters');
+    filters.append(filterLabel, placeLabel);
+    header.append(headingRow, metadata, supervisor, counts, filters);
     const status = make('p', 'status');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
@@ -329,28 +358,36 @@ export function mountBoard(
     };
     function applyFilter() {
         const query = filter.value.trim().toLocaleLowerCase();
+        const narrowed = !!query || placeFilter.value !== 'all';
+        const noMatch =
+            placeFilter.value !== 'all'
+                ? '絞り込み条件に一致する項目はありません。'
+                : '検索に一致する項目はありません。';
         let visible = 0;
         for (const section of sections.values()) {
             let count = 0;
             for (const card of section.cards.values()) {
                 card.node.hidden =
-                    Boolean(query) &&
-                    !card.node.textContent?.toLocaleLowerCase().includes(query);
+                    (Boolean(query) &&
+                        !card.node.textContent
+                            ?.toLocaleLowerCase()
+                            .includes(query)) ||
+                    (placeFilter.value !== 'all' &&
+                        card.node.dataset.executionPlace !== undefined &&
+                        card.node.dataset.executionPlace !== placeFilter.value);
                 if (!card.node.hidden) count++;
             }
             section.empty.hidden = count !== 0;
-            section.empty.textContent = query
-                ? '検索に一致する項目はありません。'
+            section.empty.textContent = narrowed
+                ? noMatch
                 : '現在、該当する項目はありません。';
-            section.count.textContent = query
+            section.count.textContent = narrowed
                 ? `${count} / ${section.cards.size}件`
                 : `${section.cards.size}件`;
             visible += count;
         }
         empty.hidden = visible > 0;
-        empty.textContent = query
-            ? '検索に一致する項目はありません。'
-            : '表示する項目はありません。';
+        empty.textContent = narrowed ? noMatch : '表示する項目はありません。';
     }
     const createCard = (card: BoardCard): CardView => {
         const node = make('details', 'card');
@@ -361,9 +398,11 @@ export function mountBoard(
         const summary = make('summary', 'card-summary');
         const id = make('span', 'card-id');
         const badge = make('span', 'badge');
+        const place = make('span', 'execution-place-badge');
+        place.hidden = true;
         const title = make('span', 'card-title');
         const excerpt = make('span', 'card-excerpt');
-        summary.append(id, badge, title, excerpt);
+        summary.append(id, badge, place, title, excerpt);
         const body = make('div', 'card-body');
         const fields = make('dl', 'fields');
         const links = make('div', 'card-links');
@@ -375,6 +414,7 @@ export function mountBoard(
             summary,
             id,
             badge,
+            place,
             title,
             excerpt,
             fields,
@@ -392,6 +432,18 @@ export function mountBoard(
         view.id.hidden = !/^(?:T\d+|U\d+[A-Z]*)$/.test(card.id);
         setText(view.badge, card.badge ?? '');
         view.badge.hidden = !card.badge;
+        view.place.hidden = card.executionPlace === undefined;
+        if (card.executionPlace !== undefined) {
+            view.node.dataset.executionPlace = card.executionPlace;
+            view.place.dataset.place = card.executionPlace;
+            setText(
+                view.place,
+                `実行場所: ${EXECUTION_PLACES[card.executionPlace]}`,
+            );
+        } else {
+            delete view.node.dataset.executionPlace;
+            delete view.place.dataset.place;
+        }
         setText(view.title, card.title);
         setText(view.excerpt, card.summary);
         view.excerpt.hidden =
@@ -948,9 +1000,17 @@ export function mountBoard(
         applyFilter();
         persist();
     };
+    const onPlaceChange = () => {
+        saved.executionPlaceFilter = placeFilter.value as
+            | 'all'
+            | ExecutionPlace;
+        applyFilter();
+        persist();
+    };
     root.addEventListener('click', onClick);
     root.addEventListener('toggle', onToggle, true);
     filter.addEventListener('input', onInput);
+    placeFilter.addEventListener('change', onPlaceChange);
     doc.addEventListener('scroll', persistScroll, true);
     window.addEventListener('pagehide', persist);
     post({ type: 'ready' });
@@ -1037,6 +1097,7 @@ export function mountBoard(
             root.removeEventListener('click', onClick);
             root.removeEventListener('toggle', onToggle, true);
             filter.removeEventListener('input', onInput);
+            placeFilter.removeEventListener('change', onPlaceChange);
             doc.removeEventListener('scroll', persistScroll, true);
             window.removeEventListener('pagehide', persist);
             root.remove();

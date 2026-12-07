@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { type Action, candidates, kind, revision } from './boardClient.ts';
-import type {
-    BoardCard,
-    BoardField,
-    BoardLink,
-    BoardSection,
-    BoardSnapshot,
-    BoardTarget,
-    BoardText,
+import {
+    type BoardCard,
+    type BoardField,
+    type BoardLink,
+    type BoardSection,
+    type BoardSnapshot,
+    type BoardTarget,
+    type BoardText,
+    EXECUTION_PLACES,
 } from './dashboardTypes.ts';
 
 const STATUSES = [
@@ -217,6 +218,13 @@ function request(value: unknown): Request {
     str(r.text);
     bool(r.done);
     num(r.createdAt);
+    if (
+        r.executionWhere !== undefined &&
+        (typeof r.executionWhere !== 'string' ||
+            r.executionWhere === 'unset' ||
+            !Object.hasOwn(EXECUTION_PLACES, r.executionWhere))
+    )
+        throw new Error('依頼の実行場所が不正です');
     for (const key of [
         'taskId',
         'summary',
@@ -750,6 +758,15 @@ export function projectBoard(input: {
                 parts: [text(v.command)],
                 pre: true,
             });
+        if (kind(v) === 'execution')
+            fields.splice(
+                1,
+                0,
+                field(
+                    '実行場所',
+                    text(EXECUTION_PLACES[v.executionWhere ?? 'unset']),
+                ),
+            );
         if (v.doc)
             fields.push(
                 field(
@@ -822,6 +839,9 @@ export function projectBoard(input: {
             fields,
             links: [],
             operations,
+            ...(kind(v) === 'execution'
+                ? { executionPlace: v.executionWhere ?? 'unset' }
+                : {}),
             ...(group === 'execution' && v.command?.trim()
                 ? {
                       execution: {

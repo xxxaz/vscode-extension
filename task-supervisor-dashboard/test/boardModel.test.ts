@@ -824,3 +824,71 @@ test('専用ターミナルの入口は実行待ちだけに付け、実行場�
     assert.equal(cards(board, 'held')[0].execution, undefined);
     assert.equal(cards(board, 'awaiting')[0].execution, undefined);
 });
+
+test('全ての実行場所を独立項目に表示し、未設定を本文から推測しない', () => {
+    const places = [
+        'host',
+        'devcontainer',
+        'either',
+        'studio',
+        'console',
+        undefined,
+    ];
+    const board = projectBoard(
+        input({
+            registry: {
+                version: 1,
+                tasks: [task()],
+                actions: places
+                    .map((executionWhere, i) =>
+                        request(`U${i + 1}`, {
+                            kind: 'execution',
+                            executionWhere,
+                            text: '実行場所: ホスト OS。本文だけでは分類しない',
+                        }),
+                    )
+                    .concat([
+                        request('U7', { kind: 'decision', command: undefined }),
+                    ]),
+            },
+        }),
+    );
+    const rows = cards(board, 'execution');
+    const expected = [
+        'ホスト OS',
+        'DevContainer',
+        'どちらでも（ホスト OS / DevContainer）',
+        'Studio',
+        'コンソール',
+        '未設定',
+    ];
+    for (let i = 0; i < places.length; i++) {
+        const row = rows.find((c) => c.id === `U${i + 1}`)!;
+        assert.equal(
+            row.fields.find((f) => f.label === '実行場所')?.parts[0].text,
+            expected[i],
+        );
+        assert.equal(row.executionPlace, places[i] ?? 'unset');
+    }
+    const decision = cards(board, 'decision')[0];
+    assert.equal(decision.executionPlace, undefined);
+    assert.equal(
+        decision.fields.some((f) => f.label === '実行場所'),
+        false,
+    );
+});
+test('不正な実行場所を未設定として正常表示しない', () => {
+    assert.throws(
+        () =>
+            projectBoard(
+                input({
+                    registry: {
+                        version: 1,
+                        tasks: [task()],
+                        actions: [request('U1', { executionWhere: 'unknown' })],
+                    },
+                }),
+            ),
+        /実行場所が不正/,
+    );
+});

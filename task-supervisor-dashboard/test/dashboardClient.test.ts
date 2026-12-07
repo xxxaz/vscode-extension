@@ -1399,3 +1399,102 @@ test('実行ボタンは正式受付前と対象外では押せず、IDと版だ
         app.close();
     }
 });
+
+test('実行場所バッジを畳んだ行に表示しhostで絞っても判断とタスクは残す', () => {
+    const app = setup();
+    try {
+        const rows = [
+            { ...card('U1'), executionPlace: 'host' as const },
+            { ...card('U2'), executionPlace: 'devcontainer' as const },
+            { ...card('U3'), executionPlace: 'unset' as const },
+            { ...card('U4'), operations: [] },
+        ];
+        app.update(snapshot(rows));
+        assert.equal(app.row('U1').open, false);
+        assert.equal(
+            app.row('U1').querySelector('.execution-place-badge')?.textContent,
+            '実行場所: ホスト OS',
+        );
+        assert.equal(
+            app
+                .row('U1')
+                .querySelector('.execution-place-badge')
+                ?.getAttribute('data-place'),
+            'host',
+        );
+        const select = app.host.querySelector<HTMLSelectElement>(
+            '.execution-place-filter',
+        )!;
+        select.value = 'host';
+        select.dispatchEvent(new app.dom.window.Event('change'));
+        assert.equal(app.row('U1').hidden, false);
+        assert.equal(app.row('U2').hidden, true);
+        assert.equal(app.row('U3').hidden, true);
+        assert.equal(app.row('U4').hidden, false);
+        assert.equal(app.row('T1').hidden, false);
+        const search = app.host.querySelector<HTMLInputElement>('input')!;
+        search.value = 'U2';
+        search.dispatchEvent(new app.dom.window.Event('input'));
+        assert.equal(app.row('U1').hidden, true);
+        assert.equal(app.row('U2').hidden, true);
+        search.value = '';
+        search.dispatchEvent(new app.dom.window.Event('input'));
+        select.value = 'unset';
+        select.dispatchEvent(new app.dom.window.Event('change'));
+        assert.equal(app.row('U3').hidden, false);
+        assert.equal(app.row('U1').hidden, true);
+    } finally {
+        app.close();
+    }
+});
+test('場所の更新でカードの展開とスクロールを保ち、絞り込みをReload後も復元する', () => {
+    const app = setup();
+    let restored: ReturnType<typeof setup> | undefined;
+    try {
+        const row = { ...card('U1'), executionPlace: 'devcontainer' as const };
+        app.update(snapshot([row]));
+        const node = app.row('U1');
+        node.open = true;
+        app.host.scrollTop = 240;
+        const select = app.host.querySelector<HTMLSelectElement>(
+            '.execution-place-filter',
+        )!;
+        select.value = 'host';
+        select.dispatchEvent(new app.dom.window.Event('change'));
+        app.update(snapshot([{ ...row, executionPlace: 'host' }]));
+        assert.equal(app.row('U1'), node);
+        assert.equal(node.open, true);
+        assert.equal(node.hidden, false);
+        assert.equal(app.host.scrollTop, 240);
+        app.mounted.dispose();
+        restored = setup(app.state.getState());
+        restored.update(snapshot([{ ...row, executionPlace: 'host' }]));
+        assert.equal(
+            restored.host.querySelector<HTMLSelectElement>('select')?.value,
+            'host',
+        );
+        assert.equal(restored.row('U1').open, true);
+        assert.equal(restored.row('U1').hidden, false);
+    } finally {
+        app.close();
+        restored?.close();
+    }
+});
+test('旧保存状態や不正な場所フィルターは全場所表示として復元する', () => {
+    for (const saved of [
+        { version: 1 },
+        { version: 1, executionPlaceFilter: 'constructor' },
+    ]) {
+        const app = setup(saved);
+        try {
+            app.update(snapshot([{ ...card(), executionPlace: 'host' }]));
+            assert.equal(
+                app.host.querySelector<HTMLSelectElement>('select')?.value,
+                'all',
+            );
+            assert.equal(app.row('U1').hidden, false);
+        } finally {
+            app.close();
+        }
+    }
+});

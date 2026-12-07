@@ -32,7 +32,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--vs
 button, input { font: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: .55; cursor: wait; }
-button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 [hidden] { display: none !important; }
 .board { max-width: 1120px; margin: 0 auto; padding: 20px 24px 48px; }
 .heading-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
@@ -48,6 +48,8 @@ p { margin: 0; }
 .refresh, .operation { border: 1px solid var(--vscode-button-border, var(--border)); border-radius: 3px; padding: 5px 12px; background: var(--vscode-button-secondaryBackground, var(--surface)); color: var(--vscode-button-secondaryForeground, var(--fg)); line-height: 1.5; }
 .refresh:hover, .operation:hover { background: var(--vscode-button-secondaryHoverBackground, var(--surface)); }
 .filter-label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: .92em; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; }
+.filters > label { flex: 1 1 220px; min-width: 0; }
 .filter { width: 100%; border: 1px solid var(--vscode-input-border, var(--border)); border-radius: 3px; background: var(--vscode-input-background, var(--bg)); color: var(--vscode-input-foreground, var(--fg)); padding: 7px 9px; line-height: 1.5; }
 .filter::placeholder { color: var(--vscode-input-placeholderForeground, var(--muted)); }
 .status, .warnings { margin: 16px 0; padding: 10px 12px; background: var(--surface); border-left: 3px solid var(--muted); overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -71,7 +73,8 @@ p { margin: 0; }
 .card { border: 1px solid var(--border); border-radius: 4px; scroll-margin-top: 16px; min-width: 0; }
 .card-summary { position: relative; padding: 12px 14px; cursor: pointer; overflow-wrap: anywhere; }
 .card-id { font-family: var(--vscode-editor-font-family, ui-monospace, monospace); font-weight: 650; margin-right: 9px; }
-.badge { display: inline-block; margin: 0 9px 3px 0; padding: 0 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; font-size: .87em; }
+.badge, .execution-place-badge { display: inline-block; margin: 0 9px 3px 0; padding: 0 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; font-size: .87em; }
+.execution-place-badge[data-place=host] { border: 2px solid var(--warning); color: var(--vscode-editorWarning-foreground, var(--warning)); font-weight: 750; padding: 1px 7px; }
 .card[data-tone=warning] .badge { color: var(--warning); }
 .card[data-tone=success] .badge { color: var(--success); }
 .card-title { font-weight: 650; }
