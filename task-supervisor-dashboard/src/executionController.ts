@@ -1,5 +1,6 @@
 import type { ClientState } from './backend.ts';
 import type { Action } from './boardClient.ts';
+import { KnownNotApplied } from './executionCapture.ts';
 import type { ExecutionPreview } from './executionRunner.ts';
 import {
     openExecutionTerminal,
@@ -12,6 +13,9 @@ export class ExecutionController {
     private readonly state: ClientState;
     constructor(state: ClientState) {
         this.state = state;
+    }
+    hasReference(root: string, actionId: string): boolean {
+        return !!this.state.get(`taskSupervisor.execution:${root}:${actionId}`);
     }
     async run(
         action: Action,
@@ -37,7 +41,11 @@ export class ExecutionController {
             const review = await backend.channel.review(action.id);
             if (
                 review.targetId !== action.taskId ||
-                review.command !== action.command
+                review.command !== action.command ||
+                (review.description !== undefined &&
+                    review.description !== action.text) ||
+                (review.executionWhere !== undefined &&
+                    review.executionWhere !== action.executionWhere)
             )
                 throw new Error(
                     '確認する依頼の版が変わりました。最新の行から選び直してください',
@@ -53,12 +61,8 @@ export class ExecutionController {
                 await backend.guard();
                 return ui.allowed();
             };
-            const context = await connection.prepare(
-                action.id,
-                review.input.requestVersion,
-                root,
-                [],
-                {
+            const context = await connection
+                .prepare(action.id, review.input.requestVersion, root, [], {
                     allowed,
                     confirm: ui.confirm,
                     keepReference: async (command) => {
@@ -67,8 +71,13 @@ export class ExecutionController {
                             command,
                         });
                     },
-                },
-            );
+                })
+                .catch(async (error: unknown) => {
+                    // 未送信または正式な非適用拒否だけを解放する。応答不明は保持する。
+                    if (error instanceof KnownNotApplied)
+                        await this.state.set(key, undefined);
+                    throw error;
+                });
             if (!context) return;
             await this.state.set(key, {
                 phase: 'prepared',

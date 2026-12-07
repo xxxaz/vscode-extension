@@ -16,3 +16,5 @@ import './nodeExecutionProcess.test.ts';
 import './recordConnection.test.ts';
 import './executionBackend.test.ts';
 import './executionTerminal.test.ts';
+import './executionCompatibility.test.ts';
+import './executionController.test.ts';

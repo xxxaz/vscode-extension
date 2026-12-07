@@ -2,6 +2,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
+import { executionDispose } from './executionCapture.ts';
 import type {
     ProcessObservation,
     ProcessSource,
@@ -127,7 +128,7 @@ export function nodeExecutionProcess(
                 }
             },
         },
-        [Symbol.dispose]() {
+        [executionDispose]() {
             if (disposed) return;
             disposed = true;
             child.off('spawn', onSpawn);

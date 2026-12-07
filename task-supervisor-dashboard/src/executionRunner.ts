@@ -13,6 +13,7 @@ import {
 // このモジュールは私有のprocess portだけを持つ。共有受付型の代わりにはしない。
 export interface ExecutionPreview {
     command: string;
+    description?: string;
     requestLabel: string;
     workingDirectory: string;
     documents: readonly { label: string; body: string }[];
@@ -146,6 +147,7 @@ export class ExecutionRunner<Context, Claim> {
             if (
                 this.port.claimedKey(claim) !== key ||
                 fixed.command !== preview.command ||
+                fixed.description !== preview.description ||
                 fixed.workingDirectory !== preview.workingDirectory ||
                 fixed.requestLabel !== preview.requestLabel ||
                 fixed.documents.length !== preview.documents.length ||

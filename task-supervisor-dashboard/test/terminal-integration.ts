@@ -154,6 +154,8 @@ const channel: RecordChannel = {
                 requestVersion: context.requestVersion,
             },
             command: context.request.command,
+            description: context.request.text,
+            executionWhere: context.request.executionWhere,
             taskVersion: context.taskVersion,
         };
     },

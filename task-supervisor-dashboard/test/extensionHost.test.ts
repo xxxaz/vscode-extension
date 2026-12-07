@@ -8,7 +8,12 @@ import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { buildSync } from 'esbuild';
+import type { RecordRead, RecordReadResult } from '../src/contracts/records.ts';
 import type { BoardUpdate } from '../src/dashboardTypes.ts';
+import {
+    command as fixtureCommand,
+    fixture as recordFixture,
+} from './recordFixture.ts';
 
 async function waitFor(check: () => boolean) {
     for (let i = 0; i < 500; i++) {
@@ -188,7 +193,7 @@ const bundle = buildSync({
     platform: 'node',
     format: 'cjs',
     bundle: true,
-    external: ['vscode'],
+    external: ['vscode', './executionBackend.ts'],
     write: false,
 }).outputFiles[0].text;
 
@@ -199,11 +204,22 @@ const command = [
 ].join('\n');
 
 async function host(
-    mode: 'normal' | 'retry' | 'removed' | 'untrusted' | 'decision',
+    mode:
+        | 'normal'
+        | 'retry'
+        | 'removed'
+        | 'untrusted'
+        | 'decision'
+        | 'execution'
+        | 'execution-cancel',
     clipboardError?: Error,
 ) {
     const root = await mkdtemp(join(tmpdir(), 't341-panel-host-'));
-    if (mode === 'normal' || mode === 'decision') {
+    if (
+        mode === 'normal' ||
+        mode === 'decision' ||
+        mode.startsWith('execution')
+    ) {
         const ledger = join(root, '.agents', 'ローカルタスク', '監督');
         await mkdir(ledger, { recursive: true });
         await writeFile(
@@ -213,11 +229,18 @@ async function host(
                 tasks: [],
                 actions: [
                     {
-                        id: 'U341',
+                        id: mode.startsWith('execution') ? 'U1' : 'U341',
                         kind: mode === 'decision' ? 'decision' : 'execution',
-                        ...(mode === 'decision' ? { taskId: 'T1' } : {}),
+                        ...(mode === 'decision' || mode.startsWith('execution')
+                            ? { taskId: 'T1' }
+                            : {}),
+                        ...(mode.startsWith('execution')
+                            ? { executionWhere: 'devcontainer' }
+                            : {}),
                         text: 'コピーの確認',
-                        command,
+                        command: mode.startsWith('execution')
+                            ? fixtureCommand
+                            : command,
                         done: false,
                         createdAt: 1,
                     },
@@ -269,6 +292,9 @@ if(args[0] === 'answer-context') {
     let reads = 0;
     const disposable = () => ({ dispose() {} });
     const workspace = {
+        openTextDocument: async (value: { content: string }) => ({
+            getText: () => value.content,
+        }),
         getConfiguration() {
             return {
                 get(key: string, fallback: string) {
@@ -298,9 +324,83 @@ if(args[0] === 'answer-context') {
             };
         },
     };
+    const record = recordFixture();
+    record.channel.review = async (actionId) => ({
+        targetId: 'T1',
+        input: { actionId, requestVersion: 'request-version' },
+        command: fixtureCommand,
+        description: 'コピーの確認',
+        executionWhere: 'devcontainer',
+        taskVersion: 10 + record.commands.length,
+    });
+    const pieces: import('../src/contracts/records.ts').ExecutionOutput[] = [];
+    const originalRead = record.channel.read;
+    record.channel.read = async <Q extends RecordRead>(
+        q: Q,
+    ): Promise<RecordReadResult<Q['type']>> =>
+        q.type === 'execution.output.read'
+            ? ({
+                  rows: pieces.filter((p) => p.seq > q.afterSeq),
+                  nextSeq: pieces.length,
+                  more: false,
+                  integrity: 'complete',
+              } as RecordReadResult<Q['type']>)
+            : originalRead(q);
+    record.setSubmit((c) => {
+        const state = record.value.state;
+        if (c.type === 'execution.prepare')
+            return { attemptId: record.attempt.attemptId };
+        if (c.type === 'execution.claim') {
+            state.status = 'launching';
+            return { status: 'launching' };
+        }
+        if (c.type === 'execution.started') {
+            state.status = 'running';
+            return { status: 'running' };
+        }
+        if (c.type === 'execution.output') {
+            const p = c.payload;
+            state.lastSeq = p.seq;
+            state.capturedBytes += Buffer.byteLength(p.body);
+            pieces.push({
+                attemptId: p.attemptId,
+                seq: p.seq,
+                stream: p.stream,
+                body: p.body,
+                capturedAt: p.capturedAt,
+                storedAt: Date.now(),
+                utf8Bytes: Buffer.byteLength(p.body),
+                sha256: require('node:crypto')
+                    .createHash('sha256')
+                    .update(p.body)
+                    .digest('hex'),
+            });
+            return { seq: p.seq, stored: true };
+        }
+        if (c.type === 'execution.finished') {
+            state.status = 'ended';
+            state.result = {
+                outcome: c.payload.outcome,
+                exitCode: c.payload.exitCode,
+                signal: c.payload.signal,
+            };
+            state.observedLastSeq = c.payload.lastSeq;
+            state.integrity = c.payload.complete ? 'complete' : 'incomplete';
+            state.missingStdoutBytes = c.payload.missingStdoutBytes;
+            state.missingStderrBytes = c.payload.missingStderrBytes;
+            return { status: 'ended' };
+        }
+        throw Error('未知のfixture操作');
+    });
+    const terminalOutputs: string[] = [];
+    const confirmations: string[] = [];
+    let terminals = 0;
     const api = {
         workspace,
         env: {
+            remoteName: mode.startsWith('execution')
+                ? 'dev-container'
+                : undefined,
             clipboard: {
                 async writeText(value: string) {
                     clipboardWrites.push(value);
@@ -313,6 +413,19 @@ if(args[0] === 'answer-context') {
                 uri(join(base.fsPath, ...parts)),
         },
         RelativePattern: class {},
+        EventEmitter: class {
+            listeners = new Set<(v: string) => void>();
+            event = (fn: (v: string) => void) => {
+                this.listeners.add(fn);
+                return disposable();
+            };
+            fire(v: string) {
+                for (const fn of this.listeners) fn(v);
+            }
+            dispose() {
+                this.listeners.clear();
+            }
+        },
         ViewColumn: { One: 1 },
         commands: {
             registerCommand(id: string, callback: () => Promise<void>) {
@@ -322,7 +435,27 @@ if(args[0] === 'answer-context') {
         },
         window: {
             showInputBox: async () => '試験利用者',
-            showWarningMessage: async () => '記録する',
+            showWarningMessage: async (
+                _message: string,
+                options: { detail?: string },
+            ) => {
+                confirmations.push(options.detail ?? '');
+                return mode === 'execution-cancel'
+                    ? '取消'
+                    : mode === 'execution'
+                      ? '実行する'
+                      : '記録する';
+            },
+            showTextDocument: async () => {},
+            createTerminal(options: import('vscode').ExtensionTerminalOptions) {
+                terminals++;
+                options.pty.onDidWrite((text) => terminalOutputs.push(text));
+                return {
+                    show() {
+                        options.pty.open(undefined);
+                    },
+                };
+            },
             showInformationMessage(message: string) {
                 messages.push(message);
             },
@@ -389,10 +522,19 @@ if(args[0] === 'answer-context') {
         console,
         URL,
         TextEncoder,
+        TextDecoder,
+        structuredClone,
         setTimeout,
         clearTimeout,
         require: (id: string) => {
             if (id === 'vscode') return api;
+            if (id === './executionBackend.ts')
+                return {
+                    executionBackend: async () => ({
+                        channel: record.channel,
+                        guard: async () => {},
+                    }),
+                };
             if (id === 'node:fs/promises')
                 return {
                     ...require(id),
@@ -404,14 +546,28 @@ if(args[0] === 'answer-context') {
             return require(id);
         },
     });
+    const localState = new Map<string, unknown>();
     module.exports.activate({
         subscriptions,
         extensionUri: uri(root),
-        workspaceState: { get() {}, update: async () => {} },
+        workspaceState: {
+            get(key: string) {
+                return localState.get(key);
+            },
+            update: async (key: string, value: unknown) => {
+                localState.set(key, value);
+            },
+        },
     });
     return {
         root,
         panels,
+        terminalOutputs,
+        confirmations,
+        record,
+        get terminals() {
+            return terminals;
+        },
         messages,
         clipboardWrites,
         updates,
@@ -531,6 +687,109 @@ test('実activateで一覧を開いた後に信頼を解除したらコピーを
         const status = statuses.at(-1);
         assert.equal(status?.state, 'error');
         assert.match(status.message, /ワークスペースの信頼が解除されました/);
+    } finally {
+        await app.close();
+    }
+});
+
+test('実activateは所在未確認の実行を無効にし、本文確認取消ではprepareも起動もしない', async () => {
+    for (const mode of ['normal', 'execution-cancel'] as const) {
+        const app = await host(mode);
+        try {
+            await app.open();
+            app.panels[0].webview.receive({ type: 'ready' });
+            await waitFor(() =>
+                app.updates.some((u) => u.type === 'execution-availability'),
+            );
+            const available = app.updates.find(
+                (u) => u.type === 'execution-availability',
+            );
+            assert.equal(
+                available?.type === 'execution-availability' &&
+                    available.available,
+                mode === 'execution-cancel',
+            );
+            if (mode === 'execution-cancel') {
+                const snap = app.updates.find((u) => u.type === 'snapshot');
+                assert(snap?.type === 'snapshot');
+                const row = snap.snapshot.sections
+                    .flatMap((s) => s.cards)
+                    .find((c) => c.execution)!;
+                app.panels[0].webview.receive({
+                    type: 'execute',
+                    ...row.execution,
+                });
+                await waitFor(() =>
+                    app.updates.some(
+                        (u) =>
+                            u.type === 'execution-status' &&
+                            u.message.includes('取り消'),
+                    ),
+                );
+                assert.equal(app.record.commands.length, 0);
+                assert.equal(app.terminals, 0);
+            }
+        } finally {
+            await app.close();
+        }
+    }
+});
+test('実activateの行実行から全文確認・専用terminal・実Bash・保存後終了表示へ接続する', async () => {
+    const app = await host('execution');
+    try {
+        await app.open();
+        app.panels[0].webview.receive({ type: 'ready' });
+        await waitFor(() =>
+            app.updates.some((u) => u.type === 'execution-availability'),
+        );
+        const snap = app.updates.find((u) => u.type === 'snapshot');
+        assert(snap?.type === 'snapshot');
+        const row = snap.snapshot.sections
+            .flatMap((s) => s.cards)
+            .find((c) => c.execution)!;
+        app.panels[0].webview.receive({ type: 'execute', ...row.execution });
+        await waitFor(() =>
+            app.updates.some(
+                (u) =>
+                    u.type === 'execution-status' &&
+                    (u.message.includes('実行結果は専用') ||
+                        u.message.includes('実行できませんでした')),
+            ),
+        ).catch((error) => {
+            throw Error(
+                String(error) +
+                    JSON.stringify({
+                        updates: app.updates,
+                        terminal: app.terminalOutputs,
+                        commands: app.record.commands,
+                    }),
+            );
+        });
+        assert.equal(
+            app.updates.some(
+                (u) =>
+                    u.type === 'execution-status' &&
+                    u.message.includes('実行できませんでした'),
+            ),
+            false,
+            JSON.stringify(app.updates),
+        );
+        assert.equal(app.terminals, 1);
+        assert.match(app.confirmations[0], /コピーの確認/);
+        assert(app.confirmations[0].includes(fixtureCommand));
+        assert.match(app.terminalOutputs.join(''), /保存済み/);
+        assert.match(app.terminalOutputs.join(''), /終了コード: 0/);
+        assert.deepEqual(
+            app.record.commands
+                .map((c) => c.type)
+                .filter((x) => x !== 'execution.output'),
+            [
+                'execution.prepare',
+                'execution.claim',
+                'execution.started',
+                'execution.finished',
+            ],
+        );
     } finally {
         await app.close();
     }

@@ -60,6 +60,7 @@ test('正式contextからwhereと本文を読み、対象外・添付資料・�
         const request = {
             taskId: 'T1',
             kind: 'execution',
+            text: '依頼の全文',
             command: "printf '原文\\n'",
             executionWhere: 'devcontainer',
             doc: null as string | null,
@@ -103,6 +104,104 @@ test('正式contextからwhereと本文を読み、対象外・添付資料・�
             JSON.stringify({ ...authority, epoch: 'changed' }),
         );
         await assert.rejects(backend.guard(), /切替状態/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test('正式submitはqueuedを成功にせず適用結果・ID・版・recordを照合し、不明を保持する', async () => {
+    const root = await mkdtemp(join(tmpdir(), 't341-terminal-submit-'));
+    try {
+        const dir = join(root, runtimeRelative, 'results');
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+            join(root, runtimeRelative, 'authority.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                mode: 'authoritative',
+                epoch: 'e',
+                migrationId: 'm',
+                fingerprint: 'f',
+            }),
+        );
+        const command = {
+            schemaVersion: 1 as const,
+            commandId: 'operation',
+            targetId: 'T1',
+            expectedVersion: 0,
+            source: 'fixture',
+            type: 'execution.prepare' as const,
+            payload: { actionId: 'U1', requestVersion: 'a'.repeat(64) },
+        };
+        const file = join(dir, 'operation.json');
+        for (const mode of [
+            'delay',
+            'rejected',
+            'id',
+            'ack',
+            'queued-id',
+            'timeout',
+        ]) {
+            await rm(file, { force: true });
+            let saved: NodeJS.Timeout | undefined;
+            const backend = await executionBackend(root, async (args) => {
+                if (args[0] === 'capabilities')
+                    return JSON.stringify({
+                        schemaVersion: 1,
+                        authoritativeWrites: true,
+                        operations: ops,
+                    });
+                assert.equal(args[0], 'submit');
+                const submitted = JSON.parse(
+                    await (await import('node:fs/promises')).readFile(
+                        args[1],
+                        'utf8',
+                    ),
+                );
+                assert.deepEqual(submitted, command);
+                const result = {
+                    schemaVersion: 1,
+                    commandId: mode === 'id' ? 'other' : 'operation',
+                    status: mode === 'rejected' ? 'rejected' : 'applied',
+                    code: mode === 'rejected' ? 'version-conflict' : 'ok',
+                    message: 'fixture',
+                    version: 1,
+                    data:
+                        mode === 'ack'
+                            ? {}
+                            : { record: { attemptId: 'attempt' } },
+                };
+                if (mode === 'delay')
+                    saved = setTimeout(() => {
+                        void writeFile(file, JSON.stringify(result));
+                    }, 80);
+                else if (mode !== 'timeout')
+                    await writeFile(file, JSON.stringify(result));
+                return JSON.stringify({
+                    commandId: mode === 'queued-id' ? 'other' : 'operation',
+                    status: 'queued',
+                    resultPath: file,
+                });
+            });
+            try {
+                if (mode === 'delay')
+                    assert.deepEqual(await backend.channel.submit(command), {
+                        record: { attemptId: 'attempt' },
+                        taskVersion: 1,
+                    });
+                else
+                    await assert.rejects(
+                        backend.channel.submit(command),
+                        mode === 'rejected'
+                            ? /fixture/
+                            : mode === 'timeout'
+                              ? /不明/
+                              : /一致|確認/,
+                    );
+            } finally {
+                if (saved) clearTimeout(saved);
+            }
+        }
     } finally {
         await rm(root, { recursive: true, force: true });
     }

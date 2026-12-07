@@ -66,6 +66,7 @@ export async function executionBackend(
                 command?: unknown;
                 executionWhere?: unknown;
                 doc?: unknown;
+                text?: unknown;
             };
         };
         if (
@@ -79,6 +80,7 @@ export async function executionBackend(
             typeof v.request.taskId !== 'string' ||
             !/^T[1-9]\d*$/.test(v.request.taskId) ||
             v.request.kind !== 'execution' ||
+            typeof v.request.text !== 'string' ||
             typeof v.request.command !== 'string' ||
             !v.request.command.trim() ||
             !['devcontainer', 'either'].includes(
@@ -94,6 +96,10 @@ export async function executionBackend(
             targetId: v.request.taskId,
             input: { actionId, requestVersion: v.requestVersion },
             command: v.request.command,
+            description: v.request.text,
+            executionWhere: v.request.executionWhere as
+                | 'devcontainer'
+                | 'either',
             taskVersion: v.taskVersion as number,
         };
     };

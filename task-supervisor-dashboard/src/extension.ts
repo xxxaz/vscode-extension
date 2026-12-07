@@ -514,7 +514,7 @@ export function activate(context: vscode.ExtensionContext): void {
                                             await vscode.workspace.openTextDocument(
                                                 {
                                                     language: 'shellscript',
-                                                    content: preview.command,
+                                                    content: `# 依頼の全文\n${preview.description ?? ''}\n\n# 実行するコマンド全文\n${preview.command}`,
                                                 },
                                             ),
                                             { preview: false },
@@ -524,7 +524,7 @@ export function activate(context: vscode.ExtensionContext): void {
                                                 `${preview.requestLabel} をDevContainerで実行しますか？`,
                                                 {
                                                     modal: true,
-                                                    detail: `作業ディレクトリ: ${preview.workingDirectory}\n\n実行するコマンド全文:\n${preview.command}\n\nコマンドと出力を監督DBへ保存します。専用ターミナルを閉じても実行は停止しません。`,
+                                                    detail: `作業ディレクトリ: ${preview.workingDirectory}\n\n依頼の全文:\n${preview.description ?? ''}\n\n実行するコマンド全文:\n${preview.command}\n\nコマンドと出力を監督DBへ保存します。専用ターミナルを閉じても実行は停止しません。`,
                                                 },
                                                 '実行する',
                                             )) === '実行する'
@@ -556,8 +556,10 @@ export function activate(context: vscode.ExtensionContext): void {
                             send({
                                 type: 'execution-status',
                                 id: message.id,
-                                blocked:
-                                    !!outcome && outcome.state !== 'cancelled',
+                                blocked: executions.hasReference(
+                                    folder.uri.fsPath,
+                                    message.id,
+                                ),
                                 message: outcome
                                     ? '実行結果は専用ターミナルと監督DBで確認してください。依頼の完了は別に記録します。'
                                     : '実行を取り消しました',
@@ -566,7 +568,10 @@ export function activate(context: vscode.ExtensionContext): void {
                             send({
                                 type: 'execution-status',
                                 id: message.id,
-                                blocked: true,
+                                blocked: executions.hasReference(
+                                    folder.uri.fsPath,
+                                    message.id,
+                                ),
                                 message: `実行できませんでした: ${String(error)}。自動再実行しません。`,
                             });
                             status(

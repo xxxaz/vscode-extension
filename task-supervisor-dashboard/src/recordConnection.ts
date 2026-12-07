@@ -37,6 +37,8 @@ export interface RecordChannel {
             >['payload'];
             command: string;
             taskVersion: number;
+            description?: string;
+            executionWhere?: 'devcontainer' | 'either';
         }
     >;
     submit(
@@ -227,6 +229,7 @@ export class RecordConnection {
                 throw new Error('資料の所属または固定本文が一致しません');
         const preview = Object.freeze({
             command: review.command,
+            description: review.description,
             requestLabel: actionId,
             workingDirectory: cwd,
             documents: Object.freeze(
@@ -253,7 +256,6 @@ export class RecordConnection {
                 payload: { actionId, requestVersion },
             },
             async (c) => {
-                await approval.keepReference(c);
                 const latest = await withDeadline(
                     this.channel.review(actionId),
                     this.responseTimeoutMs,
@@ -270,8 +272,18 @@ export class RecordConnection {
                         this.responseTimeoutMs,
                     ))
                 )
-                    throw new Error(
+                    throw new KnownNotApplied(
                         '確認後に依頼版または実行場所が変わりました',
+                    );
+                await approval.keepReference(c);
+                if (
+                    !(await withDeadline(
+                        approval.allowed(),
+                        this.responseTimeoutMs,
+                    ))
+                )
+                    throw new KnownNotApplied(
+                        '参照の保存中に実行場所が変わりました',
                     );
             },
         );

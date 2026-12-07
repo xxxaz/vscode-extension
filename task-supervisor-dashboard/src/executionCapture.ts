@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+export const executionDispose: typeof Symbol.dispose =
+    Symbol.dispose ?? (Symbol.for('Symbol.dispose') as typeof Symbol.dispose);
 
 // runner内の観測値。正式な受付・DBのwire型ではない。
 export interface ObservedOutput {
@@ -56,7 +58,7 @@ export async function withDeadline<T>(
 ): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     using _cleanup = {
-        [Symbol.dispose]() {
+        [executionDispose]() {
             if (timer) clearTimeout(timer);
         },
     };
@@ -178,7 +180,7 @@ export class ExecutionCapture {
         }
         this.busy = true;
         using _cleanup = {
-            [Symbol.dispose]: () => {
+            [executionDispose]: () => {
                 this.busy = false;
             },
         };

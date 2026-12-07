@@ -153,3 +153,5 @@ node test/terminal-preview.ts /workspace/.codex/worktrees/T337-record-integratio
 | src/recordConnection.ts                                              | 正式操作型とDB保存ack後の照合                 |
 | src/executionRunner.ts・executionCapture.ts・nodeExecutionProcess.ts | 既存の一度だけ起動・有界出力捕捉・実Bash      |
 | src/contracts/records.ts・tools/sync-record-types.ts                 | 正式checkpointの型・定数の再現生成            |
+
+未送信が確定した改訂拒否と正式な非適用拒否では、準備参照を解放して再確認できます。保存結果不明やclaim後の起動ラッチは解放しません。正式contextの本文・実行場所も一覧と照合し、コマンドが同じまま本文だけ改訂された依頼を無断で採用しません。対応下限の拡張hostでSymbol.disposeが無い場合も、既存と同じ登録済みsymbolへのfallbackを使います。
