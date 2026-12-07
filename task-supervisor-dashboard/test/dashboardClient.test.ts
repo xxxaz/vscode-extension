@@ -128,6 +128,12 @@ test('判断の下書きはReload相当の再マウントでも復元し、空�
             )!.disabled,
         );
         assert.equal(input.value.length, 50_000);
+        assert(f.host.textContent?.includes('回答は128 KiB以内'));
+        assert(
+            !f.host.textContent?.includes(
+                '下書き保存の合計上限8 MiBを超えています',
+            ),
+        );
     } finally {
         restored?.close();
         f.close();

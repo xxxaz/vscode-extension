@@ -1,4 +1,5 @@
 import './actions.test.ts';
+import './answerPreparation.test.ts';
 import './runtime.test.ts';
 import './boardModel.test.ts';
 import './boardReader.test.ts';

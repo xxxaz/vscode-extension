@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { type Interaction, record } from './actions.ts';
 import { captureAnswer } from './answerEditor.ts';
+import { AnswerPreparations } from './answerPreparation.ts';
 import { createGateway } from './backend.ts';
 import {
     type AnswerContext,
@@ -385,10 +386,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (closed) return;
         assertCurrentFolder(folder);
         const webview = owner.webview;
-        const prepared = new Map<
-            string,
-            { token: string; revision: string; context: AnswerContext }
-        >();
+        const prepared = new AnswerPreparations();
         entry.views++;
         const send = (message: BoardUpdate) => {
             if (!closed) void webview.postMessage(message);
@@ -430,59 +428,53 @@ export function activate(context: vscode.ExtensionContext): void {
                         );
                     } else if (message.type === 'prepare-answer') {
                         try {
-                            if (
-                                !prepared.has(message.id) &&
-                                prepared.size >= 100
-                            )
-                                throw new Error(
-                                    '回答準備の保持上限です。準備済みの回答を完了するかタブを開き直してください',
-                                );
-                            assertCurrentFolder(folder);
-                            const gateway = await gatewayFor(folder);
-                            const row = candidates(
-                                await gateway.read(),
-                                'answer',
-                            ).find(
-                                (a) =>
-                                    a.id === message.id &&
-                                    revision(a) === message.revision,
-                            );
-                            if (!row)
-                                throw new Error(
-                                    '判断の本文が更新されました。一覧を更新してください',
-                                );
-                            let documentVersion: string | undefined;
-                            if (/^https?:\/\//i.test(row.doc ?? '')) {
-                                documentVersion =
-                                    await vscode.window.showInputBox({
-                                        title: `資料 ${row.doc} を確認した版（改訂番号など）`,
-                                        ignoreFocusOut: true,
-                                    });
-                                if (!documentVersion?.trim())
-                                    throw new Error(
-                                        'URL資料を確認した版を入力してください',
+                            const result = await prepared.prepare(
+                                message.id,
+                                message.revision,
+                                async () => {
+                                    assertCurrentFolder(folder);
+                                    const gateway = await gatewayFor(folder);
+                                    const row = candidates(
+                                        await gateway.read(),
+                                        'answer',
+                                    ).find(
+                                        (a) =>
+                                            a.id === message.id &&
+                                            revision(a) === message.revision,
                                     );
-                            }
-                            const answerContext = await gateway.answerContext(
-                                row,
-                                documentVersion,
+                                    if (!row)
+                                        throw new Error(
+                                            '判断の本文が更新されました。一覧を更新してください',
+                                        );
+                                    let documentVersion: string | undefined;
+                                    if (/^https?:\/\//i.test(row.doc ?? '')) {
+                                        documentVersion =
+                                            await vscode.window.showInputBox({
+                                                title: `資料 ${row.doc} を確認した版（改訂番号など）`,
+                                                ignoreFocusOut: true,
+                                            });
+                                        if (!documentVersion?.trim())
+                                            throw new Error(
+                                                'URL資料を確認した版を入力してください',
+                                            );
+                                    }
+                                    const answerContext =
+                                        await gateway.answerContext(
+                                            row,
+                                            documentVersion,
+                                        );
+                                    assertCurrentFolder(folder);
+                                    return answerContext;
+                                },
                             );
-                            assertCurrentFolder(folder);
-                            const token = randomBytes(24).toString('base64url');
-                            prepared.set(message.id, {
-                                token,
-                                revision: message.revision,
-                                context: answerContext,
-                            });
                             send({
                                 type: 'answer-prepared',
                                 id: message.id,
                                 revision: message.revision,
-                                requestVersion: answerContext.requestVersion,
-                                contextToken: token,
+                                requestVersion: result.context.requestVersion,
+                                contextToken: result.token,
                             });
                         } catch (error) {
-                            prepared.delete(message.id);
                             send({
                                 type: 'answer-prepared',
                                 id: message.id,

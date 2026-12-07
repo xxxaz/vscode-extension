@@ -106,6 +106,7 @@ code --install-extension <task-supervisor-dashboard-0.2.5.vsixのパス> --force
 | `src/dashboardClient.ts`                                   | キー付きDOMの差分更新と状態保持                              |
 | `src/dashboardWebview.ts` / `dashboardEntry.ts`            | テーマとCSP・バンドル入口                                    |
 | `src/actions.ts` / `answerEditor.ts`                       | 確認と原文入力・行指定・回答の保持                           |
+| `src/answerPreparation.ts`                                 | 回答準備の予約・公開・終端失効と保持上限（12/07追加）        |
 | `src/boardClient.ts` / `gateway.ts`                        | 既存台帳CLIと共通の操作ポート                                |
 | `src/backend.ts` / `runtimeGateway.ts` / `runtimeFiles.ts` | 正本選択・契約v1操作・結果の照会                             |
 | `test/`                                                    | 振舞い・差分更新・読取り・実CLI補助・画面プレビュー          |

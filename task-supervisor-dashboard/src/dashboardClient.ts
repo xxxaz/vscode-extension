@@ -535,6 +535,9 @@ export function mountBoard(
                               : '更新された本文と資料を確認しました';
                         review.disabled = busy;
                         hint.textContent =
+                            (large
+                                ? '回答は128 KiB以内で入力してください。この入力は未保存です。'
+                                : undefined) ??
                             (view.node.dataset.draftUnsaved === 'true'
                                 ? '下書き保存の合計上限8 MiBを超えています。この入力は未保存です。ほかの回答を完了するか、この入力を短くしてください。'
                                 : undefined) ??
