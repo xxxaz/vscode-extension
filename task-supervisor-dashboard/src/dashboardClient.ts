@@ -443,6 +443,7 @@ export function mountBoard(
         } else {
             delete view.node.dataset.executionPlace;
             delete view.place.dataset.place;
+            setText(view.place, '');
         }
         setText(view.title, card.title);
         setText(view.excerpt, card.summary);

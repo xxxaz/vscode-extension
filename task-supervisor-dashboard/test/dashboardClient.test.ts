@@ -1498,3 +1498,25 @@ test('旧保存状態や不正な場所フィルターは全場所表示とし�
         }
     }
 });
+
+test('同じIDの実行依頼を判断へ変更しても旧場所の非表示テキストを検索しない', () => {
+    const app = setup();
+    try {
+        const row = card();
+        app.update(snapshot([{ ...row, executionPlace: 'host' }]));
+        const node = app.row('U1');
+        app.update(snapshot([{ ...row, operations: [] }]));
+        assert.equal(app.row('U1'), node);
+        assert.equal(
+            node.querySelector('.execution-place-badge')?.textContent,
+            '',
+        );
+        const search = app.host.querySelector<HTMLInputElement>('input')!;
+        search.value = 'ホスト OS';
+        search.dispatchEvent(new app.dom.window.Event('input'));
+        assert.equal(node.hidden, true);
+        assert.equal(node.dataset.executionPlace, undefined);
+    } finally {
+        app.close();
+    }
+});
