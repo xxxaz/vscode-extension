@@ -822,6 +822,21 @@ export function projectBoard(input: {
             fields,
             links: [],
             operations,
+            ...(group === 'execution' && v.command?.trim()
+                ? {
+                      execution: {
+                          id: v.id,
+                          revision: revision(v),
+                          ...(!['devcontainer', 'either'].includes(
+                              v.executionWhere ?? '',
+                          )
+                              ? {
+                                    reason: `実行場所は${v.executionWhere ?? '未指定'}です。DevContainerでの直接実行は対象外です。`,
+                                }
+                              : {}),
+                      },
+                  }
+                : {}),
             ...(v.command?.trim()
                 ? {
                       command: {

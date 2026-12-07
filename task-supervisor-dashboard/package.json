@@ -2,7 +2,7 @@
     "name": "task-supervisor-dashboard",
     "displayName": "Task Supervisor",
     "description": "監督台帳の依頼・タスク・通知を一覧表示し、行から完了・キック済み・回答を記録する",
-    "version": "0.2.5",
+    "version": "0.2.6",
     "publisher": "xxxaz",
     "license": "MIT",
     "repository": {
@@ -110,7 +110,9 @@
         "build": "node esbuild.config.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/bundle-smoke.ts",
         "package": "npm run build && vsce package --out dist/task-supervisor-dashboard.vsix",
         "preview": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/preview.ts",
-        "test:board-parity": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/board-parity.ts"
+        "test:board-parity": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/board-parity.ts",
+        "sync:record-types": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tools/sync-record-types.ts",
+        "test:execution-terminal": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/terminal-integration.ts"
     },
     "devDependencies": {
         "@types/jsdom": "^21.1.7",

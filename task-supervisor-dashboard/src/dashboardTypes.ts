@@ -35,6 +35,7 @@ export interface BoardCard {
     links: BoardLink[];
     operations: BoardOperation[];
     command?: { id: string; revision: string; text: string };
+    execution?: { id: string; revision: string; reason?: string };
 }
 export interface BoardSection {
     id: string;
@@ -59,6 +60,7 @@ export type BoardMessage =
     | { type: 'open'; linkId: string }
     | { type: 'copy-command'; id: string; revision: string }
     | { type: 'prepare-answer'; id: string; revision: string }
+    | { type: 'execute'; id: string; revision: string }
     | {
           type: 'operation';
           operation: Operation;
@@ -69,6 +71,13 @@ export type BoardMessage =
       };
 export type BoardUpdate =
     | { type: 'snapshot'; snapshot: BoardSnapshot }
+    | { type: 'execution-availability'; available: boolean; reason: string }
+    | {
+          type: 'execution-status';
+          id: string;
+          blocked: boolean;
+          message: string;
+      }
     | {
           type: 'answer-prepared';
           id: string;

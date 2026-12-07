@@ -22,7 +22,9 @@ export function parseBoardMessage(value: unknown): BoardMessage | undefined {
     )
         return { type: 'open', linkId: value.linkId };
     if (
-        (value.type === 'copy-command' || value.type === 'prepare-answer') &&
+        (value.type === 'copy-command' ||
+            value.type === 'prepare-answer' ||
+            value.type === 'execute') &&
         'id' in value &&
         typeof value.id === 'string' &&
         /^U\d+[A-Z]*$/.test(value.id) &&

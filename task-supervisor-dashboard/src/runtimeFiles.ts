@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { Action } from './boardClient.ts';
+import type { RecordCommand } from './contracts/records.ts';
 import type {
     Authority,
     Receipt,
@@ -80,7 +81,9 @@ export function runtimeIO(
                         : []),
                 ]),
             ),
-        submit: async (command: RuntimeCommand): Promise<Receipt> => {
+        submit: async (
+            command: RuntimeCommand | RecordCommand,
+        ): Promise<Receipt> => {
             const directory = await mkdtemp(
                 join(tmpdir(), 'supervisor-command-'),
             );

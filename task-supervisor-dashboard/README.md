@@ -32,7 +32,7 @@
 
 0.2.2では、コマンドのある行に **コマンドをコピー** を追加しました。改行・引用符・前後の空白を含めて表示原文をVS Codeのクリップボードへ渡します。コピーは依頼を実行せず、完了やキック済みの記録も変更しません。表示後にコマンドが更新された場合は、最新の行から押し直します。クリップボードへの書込みに失敗した場合は失敗を表示します。
 
-判断回答には `answer-context` と `answer` に対応した共通CLIが必要です。旧CLIのログと完了印を組み合わせた代替保存は追加していません。DevContainerからの本人実行と出力のDB保存は、常駐部の正式な受付・保存・通知契約へ接続する後続の変更です。この版の「キック済み」は実行の事実を記録する操作です。
+判断回答には `answer-context` と `answer` に対応した共通CLIが必要です。旧CLIのログと完了印を組み合わせた代替保存は追加していません。DevContainerからの本人実行と出力のDB保存は、以下の0.2.6候補に接続を追加していますが、現在の既定台帳には正式受付が未導入です。この版の「キック済み」は実行の事実を記録する操作です。
 
 依頼の行を開くと、その状態で使える操作だけが表示されます。コマンドパレットの従来の3操作も使えます。
 
@@ -122,3 +122,34 @@ code --install-extension <task-supervisor-dashboard-0.2.5.vsixのパス> --force
 回答にはboard.tsの正式なanswer-context/answerが必要です。既定supervisor-watchが旧3d2e版の場合は未対応の理由を表示し、回答を成功扱いにしません。常駐部の正本を検知した後で旧CLIへ戻しません。APIの正式反映はT337/T344、配布とイメージへの固定版反映はT485と調整します。0.2.4の固定候補は保全します。
 
 下書きの本文はワークスペースごとに合計8 MiBまで保持します。上限を超えた新しい入力は画面に残しますが、未保存と表示し送信を止めます。以前の下書きを自動で捨てません。完了・取り下げが台帳で確認できた判断は、下書きと回答準備情報を解放します。単なる一時的な非表示は完了扱いにしません。回答準備情報の保持はタブごとに上限を設け、終端時に解放します。
+
+## 0.2.6候補の専用ターミナル
+
+実行待ちの各行に「実行する」を表示します。whereがdevcontainer/eitherの依頼だけを対象にし、host/studio/console/実行場所未指定は無効にして理由を示します。ワークスペースの信頼、DevContainer側の拡張host、正本のauthorityと実行受付capabilitiesを確認してから操作します。未導入・未対応の場合はボタンを無効にし、旧CLIで代用しません。
+
+正式request-contextから同じ依頼版のコマンドを取得し、無題の文書と確認ダイアログに全文を表示します。確認後は依頼ごとの読み取り専用Pseudoterminalを開き、確認した本文をBash stdinへ一度だけ送ります。ターミナルへsendTextしません。対話入力は対象外です。コマンド、依頼版、実行IDと保存先を表示し、正式DBの保存ackとreadを照合したstdout/stderrを逐次表示します。制御文字は表示だけ可視化し、DBの原文は保持します。
+
+開始観測・終了・終了コード・出力は既存の正式execution.prepare/claim/started/output/finishedとreadを使います。開始後のranと終了factの通知は正本が所有し、拡張が通知を別に実装しません。終了コード0でUを完了にしません。起動前の永続ラッチを保持し、二重押下、再読み込み後、claim結果不明の自動再実行を拒否します。ターミナルを閉じてもプロセスをkillせず、DB保存を継続します。端末を閉じた後の再表示・prepared参照の回復は正式APIの追加待ちです。
+
+現在の運用台帳は実行の正式受付に未対応です。T337/T342が所有する本人runnerの認可付き公開接続、eitherの正式正規化、固定資料付き依頼と全文未展開のラッパーの実行可否readが未反映です。現段階では実DevContainerの本人実行が使える版とは扱いません。拡張からの台帳直書き・独自DB・偽の本人caller・log文字列の解析による代替は追加していません。0.2.5の回答UI候補と既存0.2.4/PR3015/T485の同梱候補は保全します。
+
+既存の実行部品は0c206bc4beの所有候補から再利用し、正式な型と定数は1cd5c8787dのGit objectから生成したものです。型を変更するときは正式checkpointを先に更新します。
+
+検査は拡張のnpm全体・typecheck・bundle・packageに加え、次を使います。正式候補99a8dc9b78を隔離DBに読み込む検査であり、実台帳・daemon・LLMは切り替えません。
+
+```sh
+npm run sync:record-types -- /workspace/.codex/worktrees/T337-record-integration --check
+npm run test:execution-terminal -- /workspace/.codex/worktrees/T337-record-integration
+node test/terminal-preview.ts /workspace/.codex/worktrees/T337-record-integration
+```
+
+プレビューは127.0.0.1:8876で実ダッシュボードの描画コードを表示し、ボタン押下・全文確認から、固定された非機密printfの隔離結合検査だけを実行します。任意コマンドを受け付けるサーバーではありません。ブラウザの専用端末表示とVSCode APIのfixtureは、本人の実VSCodeでの受入と区別します。
+
+| ファイル                                                             | 責務                                          |
+| -------------------------------------------------------------------- | --------------------------------------------- |
+| src/executionBackend.ts                                              | 正式CLI/capabilities/authority/適用結果の接続 |
+| src/executionController.ts                                           | 確認・起動ラッチ・項目別の実行制御            |
+| src/executionTerminal.ts                                             | 専用Pseudoterminalと保存後出力の表示          |
+| src/recordConnection.ts                                              | 正式操作型とDB保存ack後の照合                 |
+| src/executionRunner.ts・executionCapture.ts・nodeExecutionProcess.ts | 既存の一度だけ起動・有界出力捕捉・実Bash      |
+| src/contracts/records.ts・tools/sync-record-types.ts                 | 正式checkpointの型・定数の再現生成            |

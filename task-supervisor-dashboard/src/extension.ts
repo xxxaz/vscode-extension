@@ -10,6 +10,7 @@ import { AnswerPreparations } from './answerPreparation.ts';
 import { createGateway } from './backend.ts';
 import {
     type AnswerContext,
+    boardRunner,
     candidates,
     type Operation,
     revision,
@@ -27,9 +28,17 @@ import { BOARD_FILES, BoardReader } from './boardReader.ts';
 import { registerDashboardPanels } from './dashboardPanels.ts';
 import type { BoardUpdate } from './dashboardTypes.ts';
 import { boardHtml } from './dashboardWebview.ts';
+import { executionBackend } from './executionBackend.ts';
+import { ExecutionController } from './executionController.ts';
 
 export function activate(context: vscode.ExtensionContext): void {
     let busy = false;
+    const executions = new ExecutionController({
+        get: (key) => context.workspaceState.get(key),
+        set: async (key, value) => {
+            await context.workspaceState.update(key, value);
+        },
+    });
     type Entry = {
         folder: vscode.WorkspaceFolder;
         feed: BoardFeed;
@@ -391,6 +400,51 @@ export function activate(context: vscode.ExtensionContext): void {
         const send = (message: BoardUpdate) => {
             if (!closed) void webview.postMessage(message);
         };
+        const verifyExecutionLocation = () =>
+            vscode.env.remoteName === 'dev-container' &&
+            vscode.workspace.isTrusted &&
+            folders().some(
+                (current) => current.uri.toString() === folder.uri.toString(),
+            );
+        const executionFor = async () => {
+            assertCurrentFolder(folder);
+            if (!verifyExecutionLocation())
+                throw new Error(
+                    'この拡張はDevContainer内で動作していません。直接実行はDevContainerに接続して使ってください',
+                );
+            const config = vscode.workspace.getConfiguration(
+                'taskSupervisor',
+                folder.uri,
+            );
+            const node = config.get<string>('nodePath');
+            const cli = config.get<string>('runtimeCliPath');
+            if (!node || !cli)
+                throw new Error('本人実行の正式CLI設定がありません');
+            return executionBackend(
+                folder.uri.fsPath,
+                boardRunner(
+                    folder.uri.fsPath,
+                    node,
+                    resolve(folder.uri.fsPath, cli),
+                ),
+            );
+        };
+        const sendExecutionAvailability = async () => {
+            try {
+                await executionFor();
+                send({
+                    type: 'execution-availability',
+                    available: true,
+                    reason: '',
+                });
+            } catch (error) {
+                send({
+                    type: 'execution-availability',
+                    available: false,
+                    reason: String(error),
+                });
+            }
+        };
         const unsubscribe = entry.feed.subscribe((message) => {
             if (message.type === 'snapshot')
                 for (const id of message.snapshot.closedDecisionIds ?? [])
@@ -410,8 +464,118 @@ export function activate(context: vscode.ExtensionContext): void {
                         entry.feed.replay(send);
                         send(lastStatus);
                         entry.feed.request();
+                        void sendExecutionAvailability();
                     } else if (message.type === 'refresh') {
                         await entry.feed.refresh();
+                        await sendExecutionAvailability();
+                    } else if (message.type === 'execute') {
+                        try {
+                            const card = entry.feed.current?.sections
+                                .flatMap((section) => section.cards)
+                                .find(
+                                    (card) =>
+                                        card.execution?.id === message.id &&
+                                        card.execution.revision ===
+                                            message.revision,
+                                );
+                            if (!card?.execution || card.execution.reason)
+                                throw new Error(
+                                    card?.execution?.reason ??
+                                        '依頼が更新されました。最新の行を確認してください',
+                                );
+                            const gateway = await gatewayFor(folder);
+                            const action = candidates(
+                                await gateway.read(),
+                                'complete',
+                            ).find(
+                                (action) =>
+                                    action.id === message.id &&
+                                    revision(action) === message.revision &&
+                                    action.ranAt === undefined,
+                            );
+                            if (
+                                !action ||
+                                !['devcontainer', 'either'].includes(
+                                    action.executionWhere ?? '',
+                                )
+                            )
+                                throw new Error(
+                                    'DevContainer実行の対象ではないか、既に実行されています',
+                                );
+                            const backend = await executionFor();
+                            const outcome = await executions.run(
+                                action,
+                                folder.uri.fsPath,
+                                backend,
+                                {
+                                    allowed: verifyExecutionLocation,
+                                    confirm: async (preview) => {
+                                        await vscode.window.showTextDocument(
+                                            await vscode.workspace.openTextDocument(
+                                                {
+                                                    language: 'shellscript',
+                                                    content: preview.command,
+                                                },
+                                            ),
+                                            { preview: false },
+                                        );
+                                        return (
+                                            (await vscode.window.showWarningMessage(
+                                                `${preview.requestLabel} をDevContainerで実行しますか？`,
+                                                {
+                                                    modal: true,
+                                                    detail: `作業ディレクトリ: ${preview.workingDirectory}\n\n実行するコマンド全文:\n${preview.command}\n\nコマンドと出力を監督DBへ保存します。専用ターミナルを閉じても実行は停止しません。`,
+                                                },
+                                                '実行する',
+                                            )) === '実行する'
+                                        );
+                                    },
+                                    terminals: {
+                                        emitter: () =>
+                                            new vscode.EventEmitter<string>(),
+                                        create: (options) =>
+                                            vscode.window.createTerminal(
+                                                options,
+                                            ),
+                                    },
+                                    status: (messageText, failed) => {
+                                        send({
+                                            type: 'execution-status',
+                                            id: message.id,
+                                            blocked: true,
+                                            message: messageText,
+                                        });
+                                        status(
+                                            `${message.id}: ${messageText}`,
+                                            failed,
+                                        );
+                                        entry.feed.request();
+                                    },
+                                },
+                            );
+                            send({
+                                type: 'execution-status',
+                                id: message.id,
+                                blocked:
+                                    !!outcome && outcome.state !== 'cancelled',
+                                message: outcome
+                                    ? '実行結果は専用ターミナルと監督DBで確認してください。依頼の完了は別に記録します。'
+                                    : '実行を取り消しました',
+                            });
+                        } catch (error) {
+                            send({
+                                type: 'execution-status',
+                                id: message.id,
+                                blocked: true,
+                                message: `実行できませんでした: ${String(error)}。自動再実行しません。`,
+                            });
+                            status(
+                                `実行できませんでした: ${String(error)}`,
+                                true,
+                            );
+                        } finally {
+                            entry.feed.request();
+                        }
                     } else if (message.type === 'copy-command') {
                         assertCurrentFolder(folder);
                         if (!entry.feed.current)

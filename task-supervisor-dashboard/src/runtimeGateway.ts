@@ -8,6 +8,7 @@ import {
     type Registry,
     revision,
 } from './boardClient.ts';
+import type { RecordResult } from './contracts/records.ts';
 import {
     type ActionGateway,
     OperationPending,
@@ -65,6 +66,7 @@ export interface RuntimeResult {
     code: string;
     version?: number;
     message: string;
+    data?: { record?: RecordResult };
 }
 export interface PendingRuntime {
     epoch: string;

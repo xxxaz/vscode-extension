@@ -11,6 +11,7 @@ export interface Action {
     summary?: string;
     text: string;
     command?: string;
+    executionWhere?: 'host' | 'devcontainer' | 'either' | 'studio' | 'console';
     kind?: 'execution' | 'decision';
     done: boolean;
     needsOk?: boolean;

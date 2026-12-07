@@ -787,3 +787,40 @@ test('多数タスクのイベントが交互に並んでも補足と最新記�
     );
     assert.equal(JSON.stringify(raw), before);
 });
+
+test('専用ターミナルの入口は実行待ちだけに付け、実行場所の対象外理由を示す', () => {
+    const actions = [
+        'devcontainer',
+        'either',
+        'host',
+        'studio',
+        'console',
+        undefined,
+    ].map((executionWhere, i) => request(`U${i + 1}`, { executionWhere }));
+    actions.push(
+        request('U7', { holdReason: '保留', executionWhere: 'devcontainer' }),
+    );
+    actions.push(
+        request('U8', {
+            ranAt: 2,
+            needsOk: true,
+            executionWhere: 'devcontainer',
+        }),
+    );
+    const board = projectBoard(
+        input({ registry: { version: 1, tasks: [task()], actions } }),
+    );
+    const ready = cards(board, 'execution');
+    for (const id of ['U1', 'U2'])
+        assert.equal(
+            ready.find((c) => c.id === id)?.execution?.reason,
+            undefined,
+        );
+    for (const id of ['U3', 'U4', 'U5', 'U6'])
+        assert.match(
+            ready.find((c) => c.id === id)?.execution?.reason ?? '',
+            /対象外/,
+        );
+    assert.equal(cards(board, 'held')[0].execution, undefined);
+    assert.equal(cards(board, 'awaiting')[0].execution, undefined);
+});

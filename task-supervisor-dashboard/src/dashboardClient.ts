@@ -39,6 +39,7 @@ interface CardView {
         sync(): void;
         prepare(): void;
     };
+    execution?: { sync(): void };
 }
 interface SectionView {
     node: HTMLDetailsElement;
@@ -147,6 +148,12 @@ export function mountBoard(
         { kind: 'sections' | 'cards' | 'warningGroups'; key: string }
     >();
     let busy = false;
+    let executionAvailable = false;
+    let executionReason = '本人実行の正式受付を確認中です';
+    const executionStatuses = new Map<
+        string,
+        { blocked: boolean; message: string }
+    >();
     let disposed = false;
     let restored = false;
     const countButtons = new Map<string, HTMLButtonElement>();
@@ -296,7 +303,10 @@ export function mountBoard(
             button.disabled = value;
         }
         for (const section of sections.values())
-            for (const card of section.cards.values()) card.answer?.sync();
+            for (const card of section.cards.values()) {
+                card.answer?.sync();
+                card.execution?.sync();
+            }
     };
     const sendOperation = (
         operation: BoardOperation,
@@ -471,6 +481,46 @@ export function mountBoard(
             );
             buttons.push(button);
         }
+        if (card.execution) {
+            const execution = card.execution;
+            const button =
+                previousButtons.get('execute') ??
+                make('button', 'execute refresh');
+            button.type = 'button';
+            button.dataset.operation = 'execute';
+            setText(button, '実行する');
+            const reason = make('span', 'execution-reason');
+            view.execution = {
+                sync() {
+                    const state = executionStatuses.get(execution.id);
+                    const problem =
+                        (execution.reason ??
+                            (!executionAvailable ? executionReason : '')) ||
+                        (state?.blocked ? state.message : '');
+                    button.disabled = busy || !!problem;
+                    button.title =
+                        problem ||
+                        'DevContainerの専用ターミナルで、全文確認の後に実行します';
+                    reason.textContent = problem || state?.message || '';
+                    reason.hidden = !reason.textContent;
+                },
+            };
+            view.execution.sync();
+            clickActions.set(button, () => {
+                if (button.disabled) return;
+                executionStatuses.set(execution.id, {
+                    blocked: true,
+                    message: '全文の確認と実行の準備中です',
+                });
+                view.execution?.sync();
+                post({
+                    type: 'execute',
+                    id: execution.id,
+                    revision: execution.revision,
+                });
+            });
+            buttons.push(button, reason);
+        } else view.execution = undefined;
         for (const operation of card.operations) {
             if (!operations.has(operation.operation)) continue;
             if (operation.operation === 'answer') {
@@ -908,7 +958,21 @@ export function mountBoard(
         update(message) {
             if (disposed) return;
             if (message.type === 'snapshot') render(message.snapshot);
-            else if (message.type === 'answer-prepared') {
+            else if (message.type === 'execution-availability') {
+                executionAvailable = message.available;
+                executionReason = message.reason;
+                for (const section of sections.values())
+                    for (const card of section.cards.values())
+                        card.execution?.sync();
+            } else if (message.type === 'execution-status') {
+                executionStatuses.set(message.id, {
+                    blocked: message.blocked,
+                    message: message.message,
+                });
+                for (const section of sections.values())
+                    for (const card of section.cards.values())
+                        card.execution?.sync();
+            } else if (message.type === 'answer-prepared') {
                 for (const section of sections.values())
                     for (const card of section.cards.values()) {
                         if (

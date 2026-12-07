@@ -1349,3 +1349,53 @@ test('詳細の各項目をspan・code・リンクごとに別行で表示し、
         dom.window.close();
     }
 });
+
+test('実行ボタンは正式受付前と対象外では押せず、IDと版だけを送り二重押下を止める', () => {
+    const app = setup();
+    try {
+        const item = card();
+        item.execution = { id: 'U1', revision: 'a'.repeat(64) };
+        app.update(snapshot([item]));
+        app.row('U1').open = true;
+        const button = app.host.querySelector<HTMLButtonElement>(
+            '[data-operation="execute"]',
+        )!;
+        assert.equal(button.disabled, true);
+        app.mounted.update({
+            type: 'execution-availability',
+            available: true,
+            reason: '',
+        });
+        assert.equal(button.disabled, false);
+        button.click();
+        button.click();
+        assert.equal(
+            app.messages.filter((m) => m.type === 'execute').length,
+            1,
+        );
+        assert.deepEqual(app.messages.at(-1), {
+            type: 'execute',
+            id: 'U1',
+            revision: 'a'.repeat(64),
+        });
+        assert.equal(button.disabled, true);
+        app.mounted.update({
+            type: 'execution-status',
+            id: 'U1',
+            blocked: false,
+            message: '取り消しました',
+        });
+        assert.equal(button.disabled, false);
+        item.execution = { ...item.execution, reason: 'hostは対象外です' };
+        app.update(snapshot([item]));
+        assert.equal(
+            app.host.querySelector<HTMLButtonElement>(
+                '[data-operation="execute"]',
+            )!.disabled,
+            true,
+        );
+        assert.match(app.host.textContent!, /hostは対象外/);
+    } finally {
+        app.close();
+    }
+});
